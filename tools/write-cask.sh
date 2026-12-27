@@ -43,6 +43,11 @@ $url
 
   app "Keymonk.app"
 
+  # Keymonk isn't notarized, so macOS would warn about the download the first time it opens.
+  postflight_steps do
+    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Keymonk.app"], must_succeed: false
+  end
+
   uninstall quit: "app.keymonk.Keymonk"
 
   zap trash: [
