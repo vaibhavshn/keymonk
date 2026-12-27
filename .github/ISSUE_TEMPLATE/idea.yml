@@ -1,0 +1,10 @@
+name: An idea
+description: An action, an app or a way of working that Keymonk should know
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do with a shortcut?
+    validations:
+      required: true

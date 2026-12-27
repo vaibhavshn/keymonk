@@ -1,0 +1,31 @@
+name: Something doesn't work
+description: A shortcut, a page or an update that doesn't do what it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      description: The shortcut's keys and action help. Leave out anything private in commands or addresses.
+    validations:
+      required: true
+  - type: input
+    id: keymonk
+    attributes:
+      label: Keymonk version
+      description: It's in Settings.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version and keyboard layout
+      placeholder: macOS 26.2, US keyboard
+    validations:
+      required: true

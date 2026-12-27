@@ -1,0 +1,43 @@
+# Tests every pull request, and compiles the Mac code. It runs on Linux, so it can't press real keys.
+name: Check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BLOOD_VERSION: 0.0.23
+      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        run: |
+          file="blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/blood" && cd "$RUNNER_TEMP/blood"
+          curl -fsSLO --retry 3 "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$file"
+          echo "$BLOOD_SHA256  $file" | sha256sum -c -
+          tar xzf "$file"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: |
+          blood pkg fetch
+          blood test
+
+      - name: Compile for macOS
+        run: blood build keymonk.main --target macos-arm64 --emit ir -o "$RUNNER_TEMP/mac.ll"
+
+      - name: Versions agree
+        run: tools/version.sh

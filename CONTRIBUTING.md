@@ -69,7 +69,8 @@ on it. `site/wrangler.jsonc` tells Cloudflare Workers to serve that folder as it
 
 ## Branches and releases
 
-Work happens on `dev`, and pull requests go there. A push to `main` with a new version runs
+Work happens on `dev`, and pull requests go there. Each one is tested before it can be merged, and
+`tools/protect-branches.sh` sets the rules for both branches. A push to `main` with a new version runs
 `.github/workflows/release.yml`, which tests and builds Keymonk on a Mac, makes a GitHub release and updates
 the cask in [homebrew-tap](https://github.com/vaibhavshn/homebrew-tap).
 
