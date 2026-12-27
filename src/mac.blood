@@ -155,23 +155,14 @@ pub extern service Objc {
     @target(os = "macos") @objc("setToolTip:") fn set_tip(o: Obj, text: Obj)
     @target(os = "macos") @objc("setAppearsDisabled:") fn set_dimmed(o: Obj, on: bool)
     @target(os = "macos") @objc("setVisible:") fn set_item_visible(item: Obj, on: bool)
-    @target(os = "macos") @objc("setAction:") fn set_action(button: Obj, action: Sel)
-    @target(os = "macos") @objc("sendActionOn:") fn send_action_on(button: Obj, events: u64) -> i64
+    @target(os = "macos") @objc("setMenu:") fn set_menu(item: Obj, menu: Obj)
     @target(os = "macos") @objc_class("NSApplication") fn app_class() -> Obj
     @target(os = "macos") @objc("sharedApplication") fn app(cls: Obj) -> Option<Obj>
-    @target(os = "macos") @objc("currentEvent") fn current_event(app: Obj) -> Option<Obj>
-    @target(os = "macos") @objc("type") fn event_type(ev: Obj) -> u64
-    @target(os = "macos") @objc("timestamp") fn event_time(ev: Obj) -> f64
     @target(os = "macos") @objc_class("NSEvent") fn event_class() -> Obj
-    @target(os = "macos") @objc("pressedMouseButtons") fn buttons_down(cls: Obj) -> u64
     @target(os = "macos") @objc("modifierFlags") fn mods_down(cls: Obj) -> u64
-    @target(os = "macos") @objc("mouseLocation") fn mouse(cls: Obj) -> Spot
     @target(os = "macos") @objc_class("NSProcessInfo") fn process_class() -> Obj
     @target(os = "macos") @objc("processInfo") fn process(cls: Obj) -> Option<Obj>
-    @target(os = "macos") @objc("systemUptime") fn uptime(info: Obj) -> f64
-    @target(os = "macos") @objc("window") fn window_of(view: Obj) -> Option<Obj>
     @target(os = "macos") @objc("frame") fn frame(o: Obj) -> Area
-    @target(os = "macos") @objc("popUpMenuPositioningItem:atLocation:inView:") fn pop_up(menu: Obj, item: Option<Obj>, move at: Spot, view: Option<Obj>) -> bool
     @target(os = "macos") @objc("isMiniaturized") fn in_dock(window: Obj) -> bool
     @target(os = "macos") @objc("deminiaturize:") fn out_of_dock(window: Obj, sender: Option<Obj>)
     @target(os = "macos") @objc("setHasShadow:") fn set_shadow(w: Obj, on: bool)
@@ -309,51 +300,12 @@ pub fn keymonk_on_key(next: u64, ev: u64, data: u64) -> i32 needs { Carbon, ui.W
     NOT_HANDLED
 }
 
-/// A line of the menu was chosen, or the menu bar icon was clicked. A plain click opens Keymonk; a
-/// right click, or a click with Control, shows the menu.
+/// A line of the menu bar icon's menu was chosen.
 @c_fn("keymonk_on_menu")
 pub fn keymonk_on_menu(this: u64, _cmd: u64, sender: u64) needs { Objc, ui.WindowHost } {
     if std.os.target() is .MacOs {
         if sender == 0u64 { return }
-        let tag = TAG_OPEN
-        if sender != stored(this, std.ffi.cstr_static("button")) { tag = Objc.tag_of(Obj { raw: sender }) }
-        else if wants_menu() {
-            let menu = stored(this, std.ffi.cstr_static("menu"))
-            if menu != 0u64 { open_menu(Obj { raw: menu }, Obj { raw: sender }) }
-            return
-        }
-        let _ = ui.WindowHost.post_event(host_of(this), EV_MENU_PICK.to_u64(), 0u64, tag, 0i64)
-    }
-}
-
-/// Whether the click being handled is a right click, or has Control held.
-///
-/// From macOS 27 on, macOS presses the icon itself, with an ordinary click or no event at all, while
-/// the real button is still down. So the mouse and keyboard are asked directly, and the event counts
-/// only when it's this click's own and not one left over from earlier.
-priv fn wants_menu() -> bool needs { Objc } {
-    if std.os.target() is .MacOs {
-        let events = Objc.event_class()
-        if (Objc.buttons_down(events) & 2u64) != 0u64 || (Objc.mods_down(events) & 0x40000u64) != 0u64 { return true }
-        let .Some(app) = Objc.app(Objc.app_class()) else { return false }
-        let .Some(ev) = Objc.current_event(app) else { return false }
-        let t = Objc.event_type(ev)
-        let .Some(info) = Objc.process(Objc.process_class()) else { return false }
-        return (t == 3u64 || t == 4u64) && Objc.uptime(info) - Objc.event_time(ev) < 1.0
-    }
-    false
-}
-
-/// Opens the menu under the icon, and returns once it closes. Handing the menu to the icon instead
-/// would take over its plain clicks.
-priv fn open_menu(menu: Obj, button: Obj) needs { Objc } {
-    if std.os.target() is .MacOs {
-        let at = Objc.mouse(Objc.event_class())
-        if Objc.window_of(button) is .Some(w) {
-            let f = Objc.frame(w)
-            if f.w > 0.0 && f.h > 0.0 { at = Spot { x: f.x, y: f.y - 5.0 } }
-        }
-        let _ = Objc.pop_up(menu, .None, at, .None)
+        let _ = ui.WindowHost.post_event(host_of(this), EV_MENU_PICK.to_u64(), 0u64, Objc.tag_of(Obj { raw: sender }), 0i64)
     }
 }
 
@@ -387,8 +339,7 @@ priv fn stored(this: u64, name: std.ffi.CStr) -> u64 needs { Objc } {
 
 // ---- what the app uses ----
 
-/// What a click on the icon asks for, or a line of its menu.
-pub const TAG_OPEN: i64 = 1i64
+/// What each line of the icon's menu asks for.
 pub const TAG_SETTINGS: i64 = 2i64
 pub const TAG_CHECK: i64 = 3i64
 pub const TAG_QUIT: i64 = 4i64
@@ -542,8 +493,6 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         let front = Objc.sel(std.ffi.cstr_static("keymonkFront:"))
         let _ = Objc.add_method(cls, front, Callbacks.on_front(), std.ffi.cstr_static("v@:@"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("host"), 8u64, 3u8, std.ffi.cstr_static("Q"))
-        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("button"), 8u64, 3u8, std.ffi.cstr_static("Q"))
-        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("menu"), 8u64, 3u8, std.ffi.cstr_static("Q"))
         Objc.finish_class(cls)
         // `new` hands over ownership, so the helper lives as long as Keymonk does.
         let .Some(helper) = Objc.make(cls) else { return Bar {} }
@@ -583,13 +532,8 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
                 if tag == TAG_UPDATE { update = Objc.retain(row); Objc.set_hidden(row, true) }
             }
         }
-        // The button and the menu are kept for good, so their plain addresses stay valid.
-        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("button")), button.raw)
-        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("menu")), menu.raw)
-        Objc.set_target(button, helper)
-        Objc.set_action(button, pick)
-        // Left and right button, on release.
-        let _ = Objc.send_action_on(button, 0x14u64)
+        // macOS opens it for a click with either button, and under the icon.
+        Objc.set_menu(item, menu)
         return Bar { item: .Some(item), button: .Some(button), check, menu: .Some(menu), helper: .Some(helper), update }
     }
     let _ = Callbacks.on_menu().is_null() || Callbacks.on_note().is_null()

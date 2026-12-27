@@ -398,8 +398,7 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
     if k == keymonk.mac.EV_LOOK_CHANGED { desk.look = true; return }
     if k == keymonk.mac.EV_MENU_PICK {
         match e.a.to_i64() {
-            keymonk.mac.TAG_OPEN => desk.show_window = true,
-            keymonk.mac.TAG_SETTINGS => { update(mut a, Msg.Go { page: .Settings }); desk.show_window = true }
+            keymonk.mac.TAG_SETTINGS => desk.show_window = true
             keymonk.mac.TAG_CHECK => { update(mut a, Msg.LookForUpdate); desk.tell = true; a.say("Checking for updates", false) }
             keymonk.mac.TAG_UPDATE => update(mut a, Msg.InstallUpdate),
             keymonk.mac.TAG_QUIT => a.quit = true,

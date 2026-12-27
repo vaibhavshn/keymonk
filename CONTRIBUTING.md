@@ -40,7 +40,7 @@ blood test
 The tests can't press real keys, so try these by hand after changing `src/mac.blood`:
 
 - a shortcut fires while another app is in front
-- the menu bar icon opens the window, and its right click menu pauses and quits
+- a click on the menu bar icon opens its menu, and Settings in it opens the window
 - dark mode, a new tab and a browser profile, with the browser open and closed
 - a shortcut for one app: it works there, and its keys reach other apps as usual
 - the window keys, with the Dock on each side, on two displays, and with a window that has a smallest size

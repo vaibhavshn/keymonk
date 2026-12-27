@@ -26,8 +26,8 @@ Package {
             "NSString", "stringWithUTF8String:", "UTF8String",
             "NSUserDefaults", "standardUserDefaults", "stringForKey:",
             "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setImage:", "setToolTip:",
-            "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setAction:", "sendActionOn:",
-            "NSApplication", "sharedApplication", "currentEvent", "type", "modifierFlags", "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setTemplate:", "imageNamed:",
+            "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setMenu:",
+            "NSApplication", "sharedApplication", "modifierFlags", "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setTemplate:", "imageNamed:",
             "NSMenu", "new", "addItem:", "addItemWithTitle:action:keyEquivalent:", "separatorItem", "NSMenuItem",
             "setTarget:", "setHidden:", "setTag:", "tag", "setTitle:",
             "NSObject", "NSDistributedNotificationCenter", "defaultCenter", "addObserver:selector:name:object:",
@@ -52,8 +52,8 @@ Package {
             "processIdentifier", "mainWindow", "setFrame:display:", "NSScreen", "screens", "visibleFrame",
             "NSNumber", "numberWithBool:", "NSDictionary", "dictionaryWithObject:forKey:",
             // Clicks on the menu bar icon, its menu, and coming to the front.
-            "timestamp", "NSEvent", "pressedMouseButtons", "mouseLocation", "NSProcessInfo", "processInfo", "systemUptime",
-            "window", "frame", "popUpMenuPositioningItem:atLocation:inView:", "isMiniaturized", "deminiaturize:",
+            "NSEvent", "NSProcessInfo", "processInfo",
+            "frame", "isMiniaturized", "deminiaturize:",
             "orderFrontRegardless", "makeKeyWindow", "activate", "setHasShadow:",
         ]
         macos: Link { frameworks: ["AppKit", "Foundation", "Carbon", "ApplicationServices", "ServiceManagement"] }
