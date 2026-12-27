@@ -32,8 +32,8 @@ pub struct Settings {
     pub terminal: str = ""
 }
 
-/// Control Option K: free on a standard Mac.
-pub fn default_leader() -> keymonk.keys.Chord { keymonk.keys.Chord { code: 40u32, mods: keymonk.keys.CTRL | keymonk.keys.ALT } }
+/// Option K. macOS uses it only to type a character, ˚ on a US keyboard.
+pub fn default_leader() -> keymonk.keys.Chord { keymonk.keys.Chord { code: 40u32, mods: keymonk.keys.ALT } }
 
 pub fn Settings.fresh() -> Settings { Settings { leader: .Some(default_leader()) } }
 

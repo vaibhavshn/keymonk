@@ -13,6 +13,8 @@ for (const el of $$(".combo[data-k]")) el.outerHTML = combo(el.dataset.k.split("
 
 // ---- the keyboard ----
 const ACTS = { KeyD: ["night", "moon"], KeyT: ["terminal", "terminal"], KeyW: ["work", "app-window"], KeyK: ["leader", "keyboard"], KeyC: ["again", "folder"] }
+// The leader key is Option K. The others are Control Option and a letter.
+const heldFor = code => code === "KeyK" ? ["alt"] : ["ctrl", "alt"]
 const letters = s => [...s].map(c => ["Key" + c, c])
 const ROWS = [
   [["Backquote", "`"], ..."1234567890".split("").map(n => ["Digit" + n, n]), ["Minus", "-"], ["Equal", "="], ["Backspace", "delete", 8, "r"]],
@@ -43,8 +45,9 @@ const release = () => { for (const el of $$(".key.down,.stone.down,.shelf .down"
 
 /** Presses a shortcut's keys on the page's keyboard, for someone who clicked instead. */
 function tap(code) {
-  hear(["ctrl", "alt", name(code)])
-  for (const c of ["ControlLeft", "AltLeft", code]) show(c, true)
+  const held = heldFor(code)
+  hear([...held, name(code)])
+  for (const c of [...held.map(m => m === "ctrl" ? "ControlLeft" : "AltLeft"), code]) show(c, true)
   setTimeout(release, 190)
 }
 
@@ -129,7 +132,7 @@ function judge(ks) {
   if (!mods && !/^F\d+$/.test(key)) return ["warn", "Add Command, Option or Control, so normal typing isn't affected."]
   if (mods === "shift") return ["warn", "Add Command, Option or Control, so normal typing isn't affected."]
   if (MINE[id]) return ["warn", `Already used by "${MINE[id]}".`]
-  if (id === "ctrl alt k") return ["warn", "Already used as the leader key."]
+  if (id === "alt k") return ["warn", "Already used as the leader key."]
   if (MAC.includes(id)) return ["warn", `macOS uses ${words(ks)} too. Change it there, or pick another.`]
   const every = mods === "cmd" ? EVERY[key] : mods === "shift cmd" ? EVERY_SHIFT[key] : ""
   if (every) return ["warn", `${words(ks)} is ${every} in most apps. It would stop working there.`]
@@ -166,10 +169,10 @@ addEventListener("keydown", e => {
     else { const m = mods(e); if (m.length) recCaps.innerHTML = m.map(x => `<span class="k">${cap(x)}</span>`).join("") }
     return
   }
-  if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && ACTS[e.code]) {
+  if (ACTS[e.code] && mods(e).join() === heldFor(e.code).join()) {
     e.preventDefault()
     if (e.repeat) return
-    hear(["ctrl", "alt", name(e.code)])
+    hear([...mods(e), name(e.code)])
     if (!over.hidden && e.code !== "KeyK") closePanel()
     DO[ACTS[e.code][0]]()
     return

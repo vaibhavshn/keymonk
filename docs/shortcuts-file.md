@@ -11,7 +11,7 @@ something in its window, which drops any comments you added.
 
 ```toml
 [settings]
-leader = "ctrl+alt+k"
+leader = "alt+k"
 pause = "none"
 appearance = "system"   # or "light", "dark"
 menu_bar = true

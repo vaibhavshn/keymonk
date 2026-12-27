@@ -20,7 +20,7 @@
 - **Commands and text:** run a shell command or an Apple Shortcut, or copy a saved snippet.
 - **See what's running:** a command's last line, a button to stop it, and one to open it in Terminal, Ghostty,
   Rex and others.
-- **Leader key:** press Control Option K, then one letter, so you remember words and not key positions.
+- **Leader key:** press Option K, then one letter, so you remember words and not key positions.
 - **Warnings about clashes** with macOS, common app shortcuts and your own.
 - **One plain file** for everything, ready for your dotfiles.
 

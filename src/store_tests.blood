@@ -76,3 +76,10 @@ test "approvals are kept in their own file" {
         assert q.file == "/Users/v/.config/keymonk/shortcuts.toml" && q.approved == "/Users/v/Library/Application Support/Keymonk/allowed"
     }
 }
+
+test "the leader starts as Option K, and a saved one stays" {
+    assert default_leader().text() == "alt+k"
+    let ok = false
+    if parse("[settings]\nleader = \"ctrl+alt+k\"\n") is .Ok { file } { ok = file.settings.leader == keymonk.keys.parse("ctrl+alt+k") }
+    assert ok
+}
