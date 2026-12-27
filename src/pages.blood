@@ -60,6 +60,7 @@ priv fn letter_caps(name: str) -> Vec<str> {
 priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     let s = a.draft
     let act = s.action
+    if a.step is .Some(i) { step_page(a, t, mut v, i); return }
     let fresh = s.uid == 0u32
     head(a, t, mut v, if fresh { "New shortcut" } else { s.title() }, true, if main_w(a) > 420.0 { 190.0 } else { 100.0 }) { mut v =>
         if main_w(a) > 420.0 { button(t, mut v, "run", "Try it", "play", Look.Plain, Msg.RunDraft) }
@@ -81,43 +82,7 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             if a.rec == Rec.Letter && !a.rec_note.is_empty() { note(t, mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
         }
         // What to do.
-        v.col("do", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            heading(t, mut v, "h", "Do this")
-            chooser(a, t, mut v, "kind", if act.is_profile() { keymonk.actions.PROFILE_TITLE } else { act.kind.title() }, if act.is_profile() { "In a new window." } else { act.kind.about() }, w, Msg.OpenPick { pick: .Action }) { mut v => tile(t, mut v, "f", act.kind, 24.0, false) }
-            if act.kind.wants_app() || act.kind.app_optional() {
-                let named = if act.app.is_empty() { act.app_id.clone() } else { act.app.clone() }
-                let shown = if !named.is_empty() { named } else if act.kind.wants_app() { "Choose an app" } else if act.kind == keymonk.actions.Kind.OpenUrl { "Your usual browser" } else { "The usual app" }
-                chooser(a, t, mut v, "app", shown, "", w, Msg.OpenPick { pick: .App }) { mut v =>
-                    if act.app_id.is_empty() { v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", if act.kind == keymonk.actions.Kind.OpenUrl { "globe" } else { "app-window" }, 15.0, c(t.dim)) } } else { app_face(a, t, mut v, "f", act.app_id, 22.0) }
-                }
-            }
-            if act.takes_profile() || act.could_take_profile() {
-                chooser(a, t, mut v, "profile", if act.could_take_profile() { "Choose a profile" } else if act.profile.is_empty() { "The last profile you used" } else { "Profile: ${act.profile_label()}" }, if act.could_take_profile() { "Opens it in a new window." } else { "" }, w, Msg.OpenPick { pick: .Profile }) { mut v =>
-                    v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "user-round", 15.0, c(t.dim)) }
-                }
-            }
-            if act.kind == keymonk.actions.Kind.PressKeys {
-                heading(t, mut v, "pk", "Keys to press there")
-                recorder(a, t, mut v, "press", .Press, match keymonk.keys.parse(act.value) { .Some(k) => k.caps(), .None => [] }, "Click, then press the keys", "Press the keys the app expects", w, false, true)
-                if a.rec == Rec.Press && a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
-            } else if !act.kind.value_label().is_empty() {
-                heading(t, mut v, "vl", act.kind.value_label())
-                let pickable = act.kind == keymonk.actions.Kind.OpenPath
-                v.row("vr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-                    text_field(t, mut v, "value", act.kind.value_hint(), act.value, .Fill, act.kind == keymonk.actions.Kind.RunCommand, { move x => Msg.Value { text: x } })
-                    if pickable { button(t, mut v, "pick", "Choose", "", Look.Plain, Msg.ChooseValue) }
-                }
-            }
-            if act.kind == keymonk.actions.Kind.RunCommand {
-                heading(t, mut v, "fl", "Run it in")
-                v.row("fr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
-                    text_field(t, mut v, "folder", "Your home folder", act.folder, .Fill, true, { move x => Msg.Folder { text: x } })
-                    button(t, mut v, "pick", "Choose", "", Look.Plain, Msg.ChooseFolder)
-                }
-            }
-            let p = act.problem()
-            if a.tried && !p.is_empty() { note(t, mut v, "bad", "triangle-alert", p, t.bad, w) } else { permission_note(a, t, mut v, act, w) }
-        }
+        do_form(a, t, mut v, w)
         v.col("name", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "Name")
             text_field(t, mut v, "name", act.default_name(), s.name, px(w), false, { move x => Msg.Name { text: x } })
@@ -130,6 +95,113 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
+/// What the draft does, and everything that action still needs to know.
+priv fn do_form(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
+    let act = a.draft.action
+    v.col("do", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        heading(t, mut v, "h", "Do this")
+        chooser(a, t, mut v, "kind", if act.is_profile() { keymonk.actions.PROFILE_TITLE } else { act.kind.title() }, if act.is_profile() { "In a new window." } else { act.kind.about() }, w, Msg.OpenPick { pick: .Action }) { mut v => tile(t, mut v, "f", act.kind, 24.0, false) }
+        if act.kind.wants_app() || act.kind.app_optional() {
+            let named = if act.app.is_empty() { act.app_id.clone() } else { act.app.clone() }
+            let shown = if !named.is_empty() { named } else if act.kind.wants_app() { "Choose an app" } else if act.kind == keymonk.actions.Kind.OpenUrl { "Your usual browser" } else { "The usual app" }
+            chooser(a, t, mut v, "app", shown, "", w, Msg.OpenPick { pick: .App }) { mut v =>
+                if act.app_id.is_empty() { v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", if act.kind == keymonk.actions.Kind.OpenUrl { "globe" } else { "app-window" }, 15.0, c(t.dim)) } } else { app_face(a, t, mut v, "f", act.app_id, 22.0) }
+            }
+        }
+        if act.takes_profile() || act.could_take_profile() {
+            chooser(a, t, mut v, "profile", if act.could_take_profile() { "Choose a profile" } else if act.profile.is_empty() { "The last profile you used" } else { "Profile: ${act.profile_label()}" }, if act.could_take_profile() { "Opens it in a new window." } else { "" }, w, Msg.OpenPick { pick: .Profile }) { mut v =>
+                v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "user-round", 15.0, c(t.dim)) }
+            }
+        }
+        if act.kind == keymonk.actions.Kind.PressKeys {
+            heading(t, mut v, "pk", "Keys to press there")
+            recorder(a, t, mut v, "press", .Press, match keymonk.keys.parse(act.value) { .Some(k) => k.caps(), .None => [] }, "Click, then press the keys", "Press the keys the app expects", w, false, true)
+            if a.rec == Rec.Press && a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
+        } else if act.kind == keymonk.actions.Kind.Chain {
+            steps_list(t, mut v, act, w)
+        } else if act.kind.wants_shortcut() {
+            chooser(a, t, mut v, "named", if act.value.is_empty() { "Choose an Apple Shortcut" } else { act.value }, "", w, Msg.OpenPick { pick: .Named }) { mut v =>
+                v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "workflow", 15.0, c(t.dim)) }
+            }
+            if act.kind == keymonk.actions.Kind.DoNotDisturb && act.value.is_empty() {
+                note(t, mut v, "how", "info", "macOS lets only its Shortcuts app switch this. Make a shortcut there with the action Set Focus, set to Toggle Do Not Disturb, and come back.", t.dim, w)
+                v.row("ob", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0 } }) { mut v => button(t, mut v, "o", "Open Shortcuts", "", Look.Plain, Msg.OpenShortcuts) }
+            } else if a.names_read && !act.value.is_empty() && !a.names.contains(act.value.trim()) {
+                note(t, mut v, "gone", "triangle-alert", "Shortcuts has none with this name any more.", t.warn, w)
+            }
+        } else if act.kind.keeps_lines() {
+            heading(t, mut v, "vl", act.kind.value_label())
+            snippet(t, mut v, act, w)
+        } else if !act.kind.value_label().is_empty() {
+            heading(t, mut v, "vl", act.kind.value_label())
+            let pickable = act.kind == keymonk.actions.Kind.OpenPath || act.kind == keymonk.actions.Kind.RunScript
+            v.row("vr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                text_field(t, mut v, "value", act.kind.value_hint(), act.value, .Fill, act.kind == keymonk.actions.Kind.RunCommand, { move x => Msg.Value { text: x } })
+                if pickable { button(t, mut v, "pick", "Choose", "", Look.Plain, Msg.ChooseValue) }
+            }
+        }
+        if act.kind == keymonk.actions.Kind.RunCommand {
+            heading(t, mut v, "fl", "Run it in")
+            v.row("fr", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                text_field(t, mut v, "folder", "Your home folder", act.folder, .Fill, true, { move x => Msg.Folder { text: x } })
+                button(t, mut v, "pick", "Choose", "", Look.Plain, Msg.ChooseFolder)
+            }
+        }
+        let p = act.problem()
+        if a.tried && !p.is_empty() { note(t, mut v, "bad", "triangle-alert", p, t.bad, w) } else { permission_note(a, t, mut v, act, w) }
+    }
+}
+
+/// One step of a chain, on a page of its own.
+priv fn step_page(a: App, t: Theme, mut v: ui.View<Msg>, at: u64) {
+    head(a, t, mut v, "Step ${at + 1}", true, if main_w(a) > 420.0 { 170.0 } else { 90.0 }) { mut v =>
+        if main_w(a) > 420.0 { button(t, mut v, "run", "Try it", "play", Look.Plain, Msg.RunDraft) }
+        button(t, mut v, "save", if a.new_step() { "Add step" } else { "Done" }, "", Look.Main, Msg.SaveDraft)
+    }
+    body(a, mut v, "step", 500.0, 18.0) { mut v, w => do_form(a, t, mut v, w) }
+}
+
+/// The steps in order. A click opens one; the buttons move and delete it.
+priv fn steps_list(t: Theme, mut v: ui.View<Msg>, act: keymonk.actions.Action, w: f32) {
+    heading(t, mut v, "sh", "Steps")
+    if !act.steps.is_empty() {
+        panel(t, mut v, "steps") { mut v =>
+            for i in 0..act.steps.len() {
+                let x = act.steps[i]
+                if i > 0 { inset_line(t, mut v, i) }
+                let st = v.style(ui.Style { hover_bg: .Some(ov(t, 0.04)) })
+                v.row_at("s", i, ui.Box { w: .Fill, h: px(36.0), align: .Center, gap: 10.0, style: st, pad: ui.Insets { left: 10.0, right: 6.0 } }) { mut v =>
+                    v.on_click(Msg.EditStep { index: i })
+                    v.row("n", ui.Box { w: px(16.0), justify: .Center }) { mut v => tx(mut v, "t", "${i + 1}", c(t.faint), 11.0, ui.FACE_MEDIUM) }
+                    tile(t, mut v, "f", x.kind, 20.0, false)
+                    v.row("w", ui.Box { w: .Fill }) { mut v => txf(mut v, "t", x.default_name(), if x.problem().is_empty() { c(t.text) } else { c(t.bad) }, FONT, ui.FACE_MEDIUM, w - 170.0) }
+                    // Both places are kept, so the buttons stay in line from row to row.
+                    if i > 0 { icon_button(t, mut v, "up", "Move up", "chevron-up", Msg.MoveStep { index: i, up: true }) } else { v.spacer("up", px(24.0), px(1.0)) }
+                    if i + 1 < act.steps.len() { icon_button(t, mut v, "down", "Move down", "chevron-down", Msg.MoveStep { index: i, up: false }) } else { v.spacer("down", px(24.0), px(1.0)) }
+                    icon_button(t, mut v, "no", "Delete step", "trash-2", Msg.RemoveStep { index: i })
+                }
+            }
+        }
+    }
+    v.row("sa", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+        button(t, mut v, "add", "Add a step", "plus", Look.Plain, Msg.AddStep)
+        if act.steps.len() > 1 { txf(mut v, "wait", "Each step waits for the one before it.", c(t.faint), 11.5, ui.FACE_REGULAR, w - 130.0) }
+    }
+}
+
+/// Text to copy or paste. A field holds one line, so longer text comes from the clipboard and shows as it is.
+priv fn snippet(t: Theme, mut v: ui.View<Msg>, act: keymonk.actions.Action, w: f32) {
+    if act.value.contains("\n") {
+        let st = v.style(ui.Style { bg: .Some(c(t.raised)), radius: 6.0, border_w: 1.0, border: .Some(c(t.edge)) })
+        v.col("lines", ui.Box { w: .Fill, style: st, pad: ui.Insets.xy(9.0, 7.0) }) { mut v => para_max(mut v, "t", visible(act.value), c(t.text), 11.5, ui.FACE_MONO, w - 24.0, 10) }
+    } else { text_field(t, mut v, "value", act.kind.value_hint(), act.value, .Fill, false, { move x => Msg.Value { text: x } }) }
+    v.row("sb", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+        button(t, mut v, "take", "Use the clipboard", "clipboard", Look.Plain, Msg.TakeClipboard)
+        if act.value.contains("\n") { button(t, mut v, "clear", "Clear", "", Look.Plain, Msg.Value { text: "" }) }
+        else { txf(mut v, "why", "Keeps several lines as they are.", c(t.faint), 11.5, ui.FACE_REGULAR, w - 170.0) }
+    }
+}
+
 priv fn permission_note(a: App, t: Theme, mut v: ui.View<Msg>, act: keymonk.actions.Action, w: f32) {
     match act.needs() {
         .Nothing => {}
@@ -139,9 +211,10 @@ priv fn permission_note(a: App, t: Theme, mut v: ui.View<Msg>, act: keymonk.acti
             note(t, mut v, "perm", "info", "The first time, macOS asks whether Keymonk may control $who.", t.dim, w)
         }
         .KeyPresses => {
-            if a.may_press || act.app_id.is_empty() { return }
+            // In a chain, each step says this for itself.
+            if a.may_press || (act.app_id.is_empty() && act.kind != keymonk.actions.Kind.PasteText) { return }
             v.col("perm", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                note(t, mut v, "n", "lock", if act.kind == keymonk.actions.Kind.PressKeys { "Pressing keys in another app needs a macOS permission that Keymonk doesn't have yet." } else { "${act.app} has no command for this, so Keymonk presses the keys for you. That needs a macOS permission it doesn't have yet." }, t.warn, w)
+                note(t, mut v, "n", "lock", if act.kind == keymonk.actions.Kind.PasteText { "Pasting into another app needs a macOS permission that Keymonk doesn't have yet." } else if act.kind == keymonk.actions.Kind.PressKeys { "Pressing keys in another app needs a macOS permission that Keymonk doesn't have yet." } else { "${act.app} has no command for this, so Keymonk presses the keys for you. That needs a macOS permission it doesn't have yet." }, t.warn, w)
                 v.row("b", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0 } }) { mut v => button(t, mut v, "p", "See permissions", "", Look.Plain, Msg.Go { page: .Permissions }) }
             }
         }
@@ -160,13 +233,14 @@ priv fn app_face(a: App, t: Theme, mut v: ui.View<Msg>, key: str, id: str, size:
 // ---- choosing an action, an app or a profile ----
 
 priv fn pick_page(a: App, t: Theme, mut v: ui.View<Msg>) {
-    let title = match a.pick { .Action => if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, _ => "Choose a profile" }
+    let title = match a.pick { .Action => if a.step.is_some() { "What should this step do?" } else if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, .Named => "Choose an Apple Shortcut", _ => "Choose a profile" }
     head(a, t, mut v, title, true, 230.0) { mut v =>
         if a.pick != Pick.Profile { search_field(t, mut v, "pick", "Search", a.pick_query, std.num.clamp(main_w(a) - 330.0, 120.0, 190.0), BUTTON_H, Msg.PickQuery { text: "" }, { move s => Msg.PickQuery { text: s } }) }
     }
     match a.pick {
         .Action => action_list(a, t, mut v),
         .App => app_list(a, t, mut v),
+        .Named => named_list(a, t, mut v),
         _ => profile_list(a, t, mut v),
     }
 }
@@ -190,6 +264,8 @@ priv fn action_list(a: App, t: Theme, mut v: ui.View<Msg>) {
             for k in keymonk.actions.all() {
                 n += 1
                 if k.group() != g { continue }
+                // Steps don't hold steps of their own.
+                if k == keymonk.actions.Kind.Chain && a.step.is_some() { continue }
                 let shown = matches(a.pick_query, "${k.title()} ${k.about()} ${g.title()}")
                 // A profile is a new window with one more choice, but it has a line of its own.
                 let profile = k == keymonk.actions.Kind.NewWindow && matches(a.pick_query, "${keymonk.actions.PROFILE_TITLE} ${keymonk.actions.PROFILE_ABOUT} ${g.title()}")
@@ -199,7 +275,7 @@ priv fn action_list(a: App, t: Theme, mut v: ui.View<Msg>) {
                     v.row(g.title(), ui.Box { w: .Fill, h: px(if any { 34.0 } else { 22.0 }), align: .End, pad: ui.Insets { left: 8.0, bottom: 5.0 } }) { mut v => tx(mut v, "t", g.title(), c(t.dim), 11.0, ui.FACE_MEDIUM) }
                     any = true
                 }
-                if shown { pick_row(t, mut v, "kind", n, 40.0, a.draft.uid != 0u32 && a.draft.action.kind == k && !a.draft.action.is_profile(), Msg.PickKind { kind: k }) { mut v =>
+                if shown { pick_row(t, mut v, "kind", n, 40.0, a.chosen_before() && a.draft.action.kind == k && !a.draft.action.is_profile(), Msg.PickKind { kind: k }) { mut v =>
                     tile(t, mut v, "f", k, 24.0, false)
                     v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                         txf(mut v, "n", k.title(), c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0)
@@ -214,7 +290,7 @@ priv fn action_list(a: App, t: Theme, mut v: ui.View<Msg>) {
 }
 
 priv fn profile_row(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
-    pick_row(t, mut v, "kind-profile", 0, 40.0, a.draft.uid != 0u32 && a.draft.action.is_profile(), Msg.PickBrowserProfile) { mut v =>
+    pick_row(t, mut v, "kind-profile", 0, 40.0, a.chosen_before() && a.draft.action.is_profile(), Msg.PickBrowserProfile) { mut v =>
         v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "user-round", 17.0, c(t.text)) }
         v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             txf(mut v, "n", keymonk.actions.PROFILE_TITLE, c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0)
@@ -250,6 +326,26 @@ priv fn app_list(a: App, t: Theme, mut v: ui.View<Msg>) {
             if a.apps.is_empty() { v.row("wait", ui.Box { w: .Fill, h: px(120.0), align: .Center, justify: .Center }) { mut v => tx(mut v, "t", if a.apps_read { "No apps found in the Applications folders" } else { "Looking for apps" }, c(t.dim), FONT, ui.FACE_REGULAR) } }
             else if a.for_profile && a.pick_query.is_empty() { v.row("none", ui.Box { w: .Fill, h: px(120.0), align: .Center, justify: .Center }) { mut v => tx(mut v, "t", "No browser with profiles found", c(t.dim), FONT, ui.FACE_REGULAR) } }
             else { nothing_found(a, t, mut v) }
+        }
+    }
+}
+
+/// The person's Apple Shortcuts, as the Shortcuts app names them.
+priv fn named_list(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let w = main_w(a) - 32.0
+    v.scroll("named", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, right: 16.0, top: 0.0, bottom: 20.0 }, gap: 1.0 }) { mut v =>
+        let rows = a.name_rows()
+        for i in rows {
+            pick_row(t, mut v, "n", i, 34.0, a.draft.action.value.trim() == a.names[i], Msg.PickNamed { index: i }) { mut v =>
+                v.row("f", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "workflow", 15.0, c(t.dim)) }
+                v.row("t", ui.Box { w: .Fill }) { mut v => txf(mut v, "n", a.names[i], c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0) }
+            }
+        }
+        if !rows.is_empty() { return }
+        if !a.names.is_empty() { nothing_found(a, t, mut v); return }
+        v.col("none", ui.Box { w: .Fill, h: px(140.0), align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+            tx(mut v, "t", if a.names_read { "You have no Apple Shortcuts yet" } else { "Asking the Shortcuts app" }, c(t.dim), FONT, ui.FACE_REGULAR)
+            if a.names_read { button(t, mut v, "o", "Open Shortcuts", "", Look.Plain, Msg.OpenShortcuts) }
         }
     }
 }
@@ -342,7 +438,7 @@ priv fn permissions_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             }
             hairline(t, mut v, "l2")
             let st = if a.may_press { "Allowed" } else if press > 0 { "Needed by $press" } else { "Off, and not needed" }
-            perm_row(t, mut v, "press", "lock", "Pressing keys for you", st, if a.may_press { t.good } else if press > 0 { t.warn } else { t.dim }, "Only for \"Press keys in an app\", and new tabs in apps that have no command for them. It's a strong permission, so macOS warns you clearly before you turn it on. Everything else works without it.", w - 2.0) { mut v =>
+            perm_row(t, mut v, "press", "lock", "Pressing keys for you", st, if a.may_press { t.good } else if press > 0 { t.warn } else { t.dim }, "Only for \"Press keys in an app\", pasting a snippet, and new tabs in apps that have no command for them. It's a strong permission, so macOS warns you clearly before you turn it on. Everything else works without it.", w - 2.0) { mut v =>
                 if a.may_press || press > 0 {
                     v.row("b", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { top: 5.0 } }) { mut v =>
                         if !a.may_press { button(t, mut v, "a", "Ask macOS", "", Look.Main, Msg.AskPress) }

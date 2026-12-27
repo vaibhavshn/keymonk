@@ -1,6 +1,6 @@
 # Plan: a `keymonk` command, for you and for agents
 
-Status: waiting for approval. Nothing here is built yet.
+Status: not approved, so nothing here gets built.
 
 ## Why
 

@@ -1,0 +1,64 @@
+namespace keymonk
+
+priv fn runs(file: str) -> str {
+    match (keymonk.actions.Action { kind: .RunScript, value: file.clone() }).plan("/Users/v", "/bin/zsh") { .Run { program, args, folder, .. } => "$program|${args[args.len() - 1]}|$folder", _ => "" }
+}
+
+const S: u64 = 1_000_000_000u64
+
+test "a step waits for the one before it" {
+    let c = Chain { on: true, steps: demo_chain().steps.clone(), since: 100 * S }
+    // The first starts at once, whatever else runs.
+    assert c.turn(100 * S, false, true, false, "") == Turn.Next
+    c.at = 1
+    c.front = "dev.zed.Zed"
+    // Zed is on its way.
+    assert c.turn(101 * S, false, true, false, "com.apple.finder") == Turn.Wait
+    assert c.turn(101 * S, false, false, false, "com.apple.finder") == Turn.Wait
+    assert c.turn(101 * S, false, false, false, "dev.zed.Zed") == Turn.Next
+    assert c.turn(101 * S, true, false, false, "dev.zed.Zed") == Turn.Wait
+    // Something that keeps running doesn't hold the rest up for ever.
+    assert c.turn(100 * S + STEP_PATIENCE, false, true, false, "") == Turn.Next
+    // One that failed does.
+    assert c.turn(101 * S, false, false, true, "dev.zed.Zed") == Turn.Failed
+    c.at = 4
+    c.front = ""
+    assert c.turn(101 * S, false, true, false, "") == Turn.Wait
+    assert c.turn(101 * S, false, false, false, "") == Turn.Over
+}
+
+test "scripts run the way they ask to, and the rest of the new actions plan" {
+    let home = "/Users/v"
+    assert runs("~/bin/a b.applescript") == "/usr/bin/osascript|/Users/v/bin/a b.applescript|/Users/v/bin"
+    assert runs("/opt/x/it's $$HOME.sh") == "/bin/zsh|/opt/x/it's $$HOME.sh|/opt/x"
+    assert !(keymonk.actions.Action { kind: .RunScript, value: "tidy.sh" }).problem().is_empty()
+    assert (keymonk.actions.Action { kind: .PasteText, value: "a\nb" }).plan(home, "") == keymonk.actions.Step.PasteText { text: "a\nb" }
+    assert !(keymonk.actions.Action { kind: .LockScreen }).risky() && (keymonk.actions.Action { kind: .LockScreen }).problem().is_empty()
+    assert (keymonk.actions.Action { kind: .DoNotDisturb }).problem() == "Choose a shortcut."
+}
+
+test "the names of Apple Shortcuts are read from the program that lists them" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("keymonk")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let p = "$root/shortcuts"
+        let _ = try std.sys.Fs.write(p, std.bytes.of_str("#!/bin/sh\n[ \"$$1\" = list ] && printf 'Start focus\\nCaf\\303\\251\\n'\nsleep 0.1\necho Resize images\n"))
+        let cmd = std.sys.command("/bin/chmod")
+        std.sys.arg(mut cmd, "755")
+        std.sys.arg(mut cmd, p)
+        if (move try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true })) is .Ok(child) { let _ = try std.sys.IoChild.wait(move child) }
+        let n = names()
+        let rx = std.bytes.Bytes.new()
+        n.ask(p, 1)
+        assert n.busy()
+        let got: Vec<str> = []
+        for _ in 0..200u64 { if n.poll(mut rx, 2) is .Some(list) { got = list; break }; std.sys.Clock.sleep(std.time.millis(10i64)) }
+        assert got == ["Caf\u{E9}", "Resize images", "Start focus"] && !n.busy()
+        // A program that isn't there leaves nothing waiting.
+        n.ask("$root/none", 3)
+        assert !n.busy()
+        let Names { on, .. } = move n
+        for child in move on { std.sys.IoChild.abort(move child) }
+    }
+}

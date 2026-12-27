@@ -83,3 +83,26 @@ test "the leader starts as Option K, and a saved one stays" {
     if parse("[settings]\nleader = \"ctrl+alt+k\"\n") is .Ok { file } { ok = file.settings.leader == keymonk.keys.parse("ctrl+alt+k") }
     assert ok
 }
+
+test "a chain and a snippet with several lines survive a save" {
+    let items: Vec<Shortcut> = [
+        Shortcut { action: keymonk.demo_chain(), name: "Start work", keys: keymonk.keys.parse("ctrl+alt+s"), on: false },
+        Shortcut { action: keymonk.actions.Action { kind: .PasteText, value: "one\n\ttwo \"three\" \\ \u{1F680}\n" }, leader: "v" },
+    ]
+    let text = write(Settings.fresh(), items)
+    let ok = false
+    if parse(text) is .Ok { file } {
+        ok = file.problems.is_empty() && file.items.len() == 2 && file.items[0].action.steps.len() == 4 && file.items[0].action.steps[1].folder == "~/code/shop" && !file.items[0].on && file.items[0].name == "Start work"
+        ok = ok && file.items[1].action.value == items[1].action.value && file.items[1].leader == "v" && file.items[1].action.steps.is_empty()
+        ok = ok && file.items[0].action.fingerprint() == items[0].action.fingerprint()
+    }
+    assert ok
+}
+
+test "a chain with a step nobody knows isn't half done" {
+    let ok = false
+    if parse("[[shortcut]]\ndo = \"chain\"\nkeys = \"f5\"\n\n[[shortcut.step]]\ndo = \"dark-mode\"\n\n[[shortcut.step]]\ndo = \"chain\"\n") is .Ok { file } {
+        ok = file.problems.len() == 1 && file.problems[0].contains("step 2") && file.items.len() == 1 && !file.items[0].action.problem().is_empty()
+    }
+    assert ok
+}

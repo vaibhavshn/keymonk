@@ -9,7 +9,7 @@ pub enum Page { List, Leader, Review, Running, Ideas, Permissions, Settings, Edi
 
 /// What the editor is asking the person to choose from, in place of its form.
 @derive(Copy, Eq)
-pub enum Pick { Nothing, Action, App, Profile }
+pub enum Pick { Nothing, Action, App, Profile, Named }
 
 /// Which box is waiting for keys.
 @derive(Copy, Eq)
@@ -43,6 +43,8 @@ pub enum Do {
     ChooseFolder
     ReadApps
     ReadProfiles
+    ReadNames
+    TakeClipboard
     Blur
     Focus { id: str }
     LookForUpdate
@@ -71,6 +73,15 @@ pub enum Msg {
     PickProfile { index: u64 }
     PickNoProfile
     PickBrowserProfile
+    /// One of the person's Apple Shortcuts.
+    PickNamed { index: u64 }
+    AddStep
+    EditStep { index: u64 }
+    MoveStep { index: u64, up: bool }
+    RemoveStep { index: u64 }
+    /// Uses what's on the clipboard as the snippet, line breaks and all.
+    TakeClipboard
+    OpenShortcuts
     Record { rec: Rec }
     Clear { rec: Rec }
     Name { text: str }
@@ -132,6 +143,10 @@ pub struct App {
     pub pick: Pick = .Nothing
     pub pick_query: str = ""
     pub draft: keymonk.store.Shortcut
+    /// While one step of a chain is edited, the draft's action is that step: this is its place, and
+    /// `chain` the whole.
+    pub step: Option<u64> = .None
+    pub chain: keymonk.actions.Action
     /// The person tried to save, so what's missing is shown.
     pub tried: bool = false
     /// The shortcut that was just deleted, and its place in the list, while it can still come back.
@@ -156,6 +171,9 @@ pub struct App {
     pub profiles: Vec<keymonk.browsers.Profile> = []
     /// Choosing a browser profile: the app list shows only browsers that have them, and the profiles come next.
     pub for_profile: bool = false
+    /// The person's Apple Shortcuts, by name.
+    pub names: Vec<str> = []
+    pub names_read: bool = false
     /// Shortcuts macOS uses itself.
     pub system: Vec<keymonk.keys.Chord> = []
     /// Shortcuts macOS turned down, usually because another app has them.
@@ -193,7 +211,7 @@ pub struct App {
 
 pub fn blank() -> keymonk.store.Shortcut { keymonk.store.Shortcut { action: keymonk.actions.Action { kind: .OpenApp } } }
 
-pub fn App.fresh() -> App { App { set: keymonk.store.Settings.fresh(), draft: blank() } }
+pub fn App.fresh() -> App { App { set: keymonk.store.Settings.fresh(), draft: blank(), chain: blank().action } }
 
 /// Takes the shortcuts from a file that was read, giving each a number.
 pub fn App.load(mut a: App, f: keymonk.store.File) {
@@ -239,7 +257,7 @@ pub fn matches(query: str, text: str) -> bool {
 }
 
 priv fn haystack(s: keymonk.store.Shortcut) -> str {
-    "${s.title()} ${s.action.kind.title()} ${s.action.app} ${s.action.value} ${match s.keys { .Some(c) => c.words(), .None => "" }}"
+    "${s.title()} ${s.action.kind.title()} ${s.action.app} ${s.action.value} ${if s.action.steps.is_empty() { "" } else { s.action.detail() }} ${match s.keys { .Some(c) => c.words(), .None => "" }}"
 }
 
 pub fn App.shown(a: App) -> Vec<u64> {
@@ -318,10 +336,11 @@ priv fn start_recording(mut a: App, rec: Rec) {
 pub fn update(mut a: App, msg: Msg) {
     if !(msg is .Record { .. }) { stop_recording(mut a) }
     match msg {
-        .Go { page } => { a.page = page; a.pick = .Nothing; if page == Page.Ideas { a.todo.push(Do.ReadApps) } }
+        .Go { page } => { leave_step(mut a); a.page = page; a.pick = .Nothing; if page == Page.Ideas { a.todo.push(Do.ReadApps) } }
         .Query { text } => { a.query = text.clone(); if a.page != Page.List { a.page = .List } }
         .ClearQuery => a.query = "",
         .New => {
+            a.step = .None
             a.draft = blank()
             a.from = if a.page == Page.Edit { a.from } else { a.page }
             a.page = .Edit
@@ -331,6 +350,7 @@ pub fn update(mut a: App, msg: Msg) {
         .Edit { uid } => {
             let .Some(i) = a.find(uid) else { return }
             if !a.is_allowed(a.items[i].action) { a.page = .Review; return }
+            a.step = .None
             a.draft = a.items[i].clone()
             a.from = if a.page == Page.Edit { a.from } else { a.page }
             a.page = .Edit
@@ -345,14 +365,20 @@ pub fn update(mut a: App, msg: Msg) {
         }
         .Back => {
             if a.page != Page.Edit { return }
+            if a.step.is_some() {
+                // A step that was there before goes back to how it was; a new one never got added.
+                if a.pick != Pick.Nothing && !(a.pick == Pick.Action && a.new_step() && !a.draft.action.problem().is_empty()) { a.pick = .Nothing } else { leave_step(mut a) }
+                return
+            }
             // Backing out of the first choice of a new shortcut leaves the editor altogether.
             if a.pick != Pick.Nothing && !(a.pick == Pick.Action && a.draft.uid == 0u32 && !a.tried) { a.pick = .Nothing } else { a.page = a.from; a.pick = .Nothing }
         }
-        .SaveDraft => save_draft(mut a),
+        .SaveDraft => if a.step.is_some() { keep_step(mut a) } else { save_draft(mut a) },
         .RunDraft => {
             let p = a.draft.action.problem()
             if !p.is_empty() { a.tried = true; return }
-            a.todo.push(Do.Run { action: a.draft.action.clone(), name: a.draft.title() })
+            if a.draft.action.kind == keymonk.actions.Kind.PasteText { a.say("Go to the app you want the text in, then press it there.", false); return }
+            a.todo.push(Do.Run { action: a.draft.action.clone(), name: if a.step.is_some() { a.draft.action.default_name() } else { a.draft.title() } })
         }
         .Delete => { let id = a.draft.uid; a.page = a.from; remove(mut a, id) }
         .OpenPick { pick } => open_pick(mut a, pick),
@@ -369,8 +395,15 @@ pub fn update(mut a: App, msg: Msg) {
                 folder: if same_value { old.folder.clone() } else { "" },
                 profile: if same_app { old.profile.clone() } else { "" },
                 profile_name: if same_app { old.profile_name.clone() } else { "" },
+                // What the shortcut did so far becomes the first step.
+                steps: if kind != keymonk.actions.Kind.Chain { [] } else if same_value { old.steps.clone() } else if old.problem().is_empty() { [old.clone()] } else { [] },
             }
             a.tried = false
+            if kind.wants_shortcut() {
+                a.todo.push(Do.ReadNames)
+                if kind == keymonk.actions.Kind.RunShortcut && a.draft.action.value.is_empty() { open_pick(mut a, Pick.Named); return }
+                if a.draft.action.value.is_empty() { a.draft.action.value = keymonk.quiet_one(a.names) }
+            }
             if kind.wants_app() && a.draft.action.app_id.is_empty() { open_pick(mut a, Pick.App) } else { a.pick = .Nothing; after_pick(mut a) }
         }
         .PickApp { index } => {
@@ -409,6 +442,32 @@ pub fn update(mut a: App, msg: Msg) {
             open_pick(mut a, if keep { Pick.Profile } else { Pick.App })
             a.for_profile = true
         }
+        .PickNamed { index } => {
+            if index >= a.names.len() { return }
+            a.draft.action.value = a.names[index].clone()
+            a.pick = .Nothing
+            after_pick(mut a)
+        }
+        .AddStep => {
+            if a.draft.action.kind != keymonk.actions.Kind.Chain { return }
+            open_step(mut a, a.draft.action.steps.len(), blank().action)
+            open_pick(mut a, Pick.Action)
+        }
+        .EditStep { index } => {
+            if a.draft.action.kind != keymonk.actions.Kind.Chain || index >= a.draft.action.steps.len() { return }
+            open_step(mut a, index, a.draft.action.steps[index].clone())
+            if a.draft.action.kind.wants_shortcut() { a.todo.push(Do.ReadNames) }
+        }
+        .MoveStep { index, up } => {
+            let to = if up { if index == 0 { return }; index - 1 } else { index + 1 }
+            if index >= a.draft.action.steps.len() || to >= a.draft.action.steps.len() { return }
+            let one = a.draft.action.steps[index].clone()
+            a.draft.action.steps[index] = a.draft.action.steps[to].clone()
+            a.draft.action.steps[to] = one
+        }
+        .RemoveStep { index } => { let _ = a.draft.action.steps.try_remove(index) }
+        .TakeClipboard => a.todo.push(Do.TakeClipboard),
+        .OpenShortcuts => a.todo.push(Do.Run { action: keymonk.actions.Action { kind: .OpenApp, app: "Shortcuts", app_id: "com.apple.shortcuts" }, name: "Shortcuts" }),
         .Record { rec } => {
             // A click on a box that already waits must not stop it: a new shortcut starts waiting
             // by itself, and clicking the box is what anyone does next.
@@ -489,14 +548,57 @@ priv fn open_pick(mut a: App, pick: Pick) {
     a.pick_query = ""
     a.for_profile = false
     if pick == Pick.App { a.todo.push(Do.ReadApps) }
+    if pick == Pick.Named { a.todo.push(Do.ReadNames) }
     if pick == Pick.Profile { a.todo.push(Do.ReadProfiles) }
     if pick != Pick.Profile { a.todo.push(Do.Focus { id: "pick" }) }
 }
 
 /// A new shortcut goes straight on to asking for its keys once nothing else is missing.
 priv fn after_pick(mut a: App) {
+    if a.step.is_some() {
+        // A new step that lacks nothing goes straight into the list.
+        if a.new_step() && a.draft.action.problem().is_empty() { keep_step(mut a) }
+        return
+    }
     if a.draft.uid != 0u32 || a.draft.keys.is_some() || !a.draft.action.problem().is_empty() { return }
     start_recording(mut a, .Keys)
+}
+
+/// Whether the draft already had an action before this one is chosen.
+pub fn App.chosen_before(a: App) -> bool { if a.step.is_some() { !a.new_step() } else { a.draft.uid != 0u32 } }
+
+/// Whether the step being edited isn't in the chain yet.
+pub fn App.new_step(a: App) -> bool { match a.step { .Some(i) => i >= a.chain.steps.len(), .None => false } }
+
+priv fn open_step(mut a: App, at: u64, act: keymonk.actions.Action) {
+    a.chain = a.draft.action.clone()
+    a.step = .Some(at)
+    a.draft.action = act.clone()
+    a.pick = .Nothing
+    a.tried = false
+}
+
+priv fn leave_step(mut a: App) {
+    if a.step.is_none() { return }
+    a.draft.action = a.chain.clone()
+    a.step = .None
+    a.pick = .Nothing
+    a.tried = false
+}
+
+priv fn keep_step(mut a: App) {
+    let .Some(i) = a.step else { return }
+    a.tried = true
+    if !a.draft.action.problem().is_empty() || a.draft.action.kind == keymonk.actions.Kind.Chain { return }
+    if i < a.chain.steps.len() { a.chain.steps[i] = a.draft.action.clone() } else { a.chain.steps.push(a.draft.action.clone()) }
+    leave_step(mut a)
+}
+
+/// The Apple Shortcuts that fit the search.
+pub fn App.name_rows(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..a.names.len() { if matches(a.pick_query, a.names[i]) { out.push(i) } }
+    out
 }
 
 /// Remembers that the person has seen exactly this action and wants it.

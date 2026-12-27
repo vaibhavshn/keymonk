@@ -70,6 +70,15 @@ pub fn demo_trouble() -> App {
     a
 }
 
+pub fn demo_chain() -> keymonk.actions.Action {
+    keymonk.actions.Action { kind: .Chain, steps: [
+        keymonk.actions.Action { kind: .OpenApp, app: "Zed", app_id: "dev.zed.Zed" },
+        keymonk.actions.Action { kind: .RunCommand, value: "docker compose up -d", folder: "~/code/shop" },
+        keymonk.actions.Action { kind: .OpenUrl, value: "http://localhost:3000" },
+        keymonk.actions.Action { kind: .KeepAwake },
+    ] }
+}
+
 /// The state a named screenshot shows.
 pub fn demo(view: str) -> App {
     let light = view.ends_with("-light")
@@ -117,6 +126,26 @@ pub fn demo(view: str) -> App {
         "taken" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .DarkMode }); a.rec_note = "That didn't reach Keymonk"; a.rec_hint = true }
         "edit" => { if chrome { update(mut a, Msg.Edit { uid: a.items[2].uid }) } }
         "profiles" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.profiles = [keymonk.browsers.Profile { key: "Default", name: "Personal" }, keymonk.browsers.Profile { key: "Profile 1", name: "Work" }, keymonk.browsers.Profile { key: "Profile 3", name: "Client demos" }]; a.pick = .Profile }
+        "chain" | "step" | "steptaken" => {
+            update(mut a, Msg.New)
+            a.draft.name = "Start work"
+            a.draft.keys = keymonk.keys.parse("ctrl+alt+s")
+            a.draft.leader = "s"
+            a.draft.action = demo_chain()
+            a.pick = .Nothing
+            if name == "step" { update(mut a, Msg.EditStep { index: 1 }) }
+            if name == "steptaken" { update(mut a, Msg.AddStep) }
+        }
+        "chainreview" => { a.page = .Review; a.items[3].action = demo_chain(); a.items[3].name = "Start work" }
+        "named" | "namednone" | "nonames" => {
+            update(mut a, Msg.New)
+            if name != "nonames" { a.names = ["Convert to PDF", "Do Not Disturb", "Resize images", "Start focus", "Text my flatmates I'm on the way home from work, as I do most evenings"]; a.names_read = true }
+            update(mut a, Msg.PickKind { kind: .RunShortcut })
+            if name == "namednone" { a.names.clear() }
+        }
+        "quiet" | "quietset" => { update(mut a, Msg.New); if name == "quietset" { a.names = ["Do Not Disturb"] }; a.names_read = true; update(mut a, Msg.PickKind { kind: .DoNotDisturb }) }
+        "paste" | "pastelines" => { update(mut a, Msg.New); a.may_press = name == "pastelines"; update(mut a, Msg.PickKind { kind: .PasteText }); a.draft.action.value = if name == "paste" { "hello@example.com" } else { "Hi,\n\nThanks for the report. Could you share:\n\n1. the version you're on\n2. the steps that lead to it\n\nBest" } }
+        "script" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .RunScript }); a.draft.action.value = "~/scripts/tidy-downloads.py" }
         "kinds" => { update(mut a, Msg.New); a.pick = .Action }
         "browser" => { if chrome { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.draft.action.kind = .OpenApp; a.draft.action.profile = ""; a.draft.action.profile_name = ""; a.draft.name = "" } }
         "command" => { update(mut a, Msg.Edit { uid: a.items[5].uid }) }

@@ -14,10 +14,12 @@
 - **Apps:** open an app or bring it forward, and press again to hide it. Open a new tab or window.
 - **Browser profiles:** open a window or a link in the right profile of Chrome, Brave, Edge, Vivaldi or
   Firefox.
-- **Mac controls:** toggle dark mode, keep the Mac awake, turn the display off, change the sound, take a
+- **Mac controls:** toggle dark mode, keep the Mac awake, sleep the display, lock the screen, switch Do Not Disturb, change the sound, take a
   screenshot.
 - **Files and links:** open a project in your editor, a folder or a page.
-- **Commands and text:** run a shell command or an Apple Shortcut, or copy a saved snippet.
+- **Commands and text:** run a shell command, a script or one of your Apple Shortcuts, and paste or copy a saved
+  snippet.
+- **Several things at once:** one shortcut can do a list of steps in order.
 - **See what's running:** a command's last line, a button to stop it, and one to open it in Terminal, Ghostty,
   Rex and others.
 - **Leader key:** press Option K, then one letter, so you remember words and not key positions.

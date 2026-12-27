@@ -1,6 +1,6 @@
 # Plan: groups of leader keys
 
-Status: waiting for approval. Nothing here is built yet.
+Status: not approved, so nothing here gets built.
 
 ## Why
 

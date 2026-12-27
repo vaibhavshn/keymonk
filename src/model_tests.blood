@@ -251,3 +251,88 @@ test "every idea is complete and has its own keys" {
     }
     assert a.review_count() == 0
 }
+
+test "steps are added, changed, moved and deleted" {
+    let a = demo_empty()
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .Chain })
+    assert a.pick == Pick.Nothing && a.rec == Rec.Off && !a.draft_problem().is_empty()
+    update(mut a, Msg.AddStep)
+    assert a.pick == Pick.Action && a.new_step()
+    // Nothing is missing, so it goes straight into the list, and no keys are asked for.
+    update(mut a, Msg.PickKind { kind: .DarkMode })
+    assert a.step.is_none() && a.draft.action.steps.len() == 1 && a.rec == Rec.Off
+    update(mut a, Msg.AddStep)
+    update(mut a, Msg.PickKind { kind: .OpenUrl })
+    assert a.step.is_some() && a.pick == Pick.Nothing
+    // It can't be added while something is missing.
+    update(mut a, Msg.SaveDraft)
+    assert a.step.is_some() && a.tried
+    update(mut a, Msg.Value { text: "example.com" })
+    update(mut a, Msg.SaveDraft)
+    assert a.step.is_none() && a.draft.action.steps.len() == 2 && a.page == Page.Edit
+    update(mut a, Msg.MoveStep { index: 1, up: true })
+    assert a.draft.action.steps[0].kind == keymonk.actions.Kind.OpenUrl
+    update(mut a, Msg.MoveStep { index: 1, up: false })
+    update(mut a, Msg.MoveStep { index: 0, up: true })
+    assert a.draft.action.steps[0].kind == keymonk.actions.Kind.OpenUrl
+    // Backing out of a step leaves it as it was, and backing out of a new one adds nothing.
+    update(mut a, Msg.EditStep { index: 0 })
+    update(mut a, Msg.Value { text: "" })
+    update(mut a, Msg.Back)
+    assert a.step.is_none() && a.page == Page.Edit && a.draft.action.steps[0].value == "example.com"
+    update(mut a, Msg.AddStep)
+    update(mut a, Msg.Back)
+    assert a.step.is_none() && a.page == Page.Edit && a.draft.action.steps.len() == 2
+    update(mut a, Msg.RemoveStep { index: 1 })
+    assert a.draft.action.steps.len() == 1
+    update(mut a, Msg.SaveDraft)
+    assert a.items.len() == 1 && a.items[0].action.kind == keymonk.actions.Kind.Chain && a.is_allowed(a.items[0].action)
+}
+
+test "a shortcut that becomes a chain keeps what it did as the first step" {
+    let a = app()
+    update(mut a, Msg.Edit { uid: a.items[0].uid })
+    update(mut a, Msg.PickKind { kind: .Chain })
+    assert a.draft.action.steps.len() == 1 && a.draft.action.steps[0].app == "Ghostty"
+    // Choosing the same kind again loses nothing.
+    update(mut a, Msg.PickKind { kind: .Chain })
+    assert a.draft.action.steps.len() == 1
+}
+
+test "a chain is as risky as its riskiest step" {
+    let c = demo_chain()
+    assert c.risky()
+    let was = c.fingerprint()
+    let a = demo_empty()
+    a.items.push(keymonk.store.Shortcut { action: c.clone(), uid: 9u32, leader: "s" })
+    assert a.state(a.items[0]) == State.Review
+    a.allowed.push(was.clone())
+    assert a.live(a.items[0])
+    // Any change to a step, or to their order, needs a new look.
+    a.items[0].action.steps[1].value = "rm -rf ~"
+    assert !a.live(a.items[0])
+    let d = demo_chain()
+    let first = d.steps[0].clone()
+    d.steps[0] = d.steps[1].clone()
+    d.steps[1] = first
+    assert d.fingerprint() != was
+}
+
+test "Apple Shortcuts are chosen from a list" {
+    assert read_names("Start focus\n\n  convert to PDF \nStart focus\n") == ["convert to PDF", "Start focus"]
+    assert quiet_one(["Focus", "My Do Not Disturb thing", "DND"]) == "DND" && quiet_one(["Focus"]).is_empty()
+    let a = demo_empty()
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .RunShortcut })
+    assert a.pick == Pick.Named
+    a.names = ["Resize images", "Start focus"]
+    a.names_read = true
+    update(mut a, Msg.PickQuery { text: "foc" })
+    assert a.name_rows() == [1]
+    update(mut a, Msg.PickNamed { index: 1 })
+    assert a.draft.action.value == "Start focus" && a.pick == Pick.Nothing && a.rec == Rec.Keys
+    a.names.push("Do not disturb")
+    update(mut a, Msg.PickKind { kind: .DoNotDisturb })
+    assert a.draft.action.value == "Do not disturb"
+}

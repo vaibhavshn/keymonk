@@ -25,7 +25,10 @@ const SHOW_AFTER: u64 = 600_000_000u64
 /// How long a stopped command has to end by itself.
 const PATIENCE: u64 = 8_000_000_000u64
 
-pub fn Running.can_open(r: Running) -> bool { r.kind == keymonk.actions.Kind.RunCommand }
+pub fn Running.can_open(r: Running) -> bool { prints(r.kind) }
+
+/// Whether what it prints is kept, to be shown.
+pub fn prints(k: keymonk.actions.Kind) -> bool { k == keymonk.actions.Kind.RunCommand || k == keymonk.actions.Kind.RunScript }
 
 /// The jobs worth showing.
 pub fn running_now(jobs: Vec<Job>, now: u64) -> Vec<Running> {
@@ -34,7 +37,7 @@ pub fn running_now(jobs: Vec<Job>, now: u64) -> Vec<Running> {
         let .Some(kind) = j.kind else { continue }
         let quick = kind != keymonk.actions.Kind.KeepAwake && now < j.since + SHOW_AFTER
         if quick || (j.ended && kind == keymonk.actions.Kind.KeepAwake) { continue }
-        out.push(Running { id: j.id, name: j.name.clone(), detail: if kind == keymonk.actions.Kind.RunCommand && j.name != j.label { j.label.clone() } else { "" }, kind, since: j.since, stopping: j.ended })
+        out.push(Running { id: j.id, name: j.name.clone(), detail: if prints(kind) && j.name != j.label { j.label.clone() } else { "" }, kind, since: j.since, stopping: j.ended })
     }
     out
 }
@@ -50,7 +53,7 @@ pub fn same_running(a: Vec<Running>, b: Vec<Running>) -> bool {
 pub fn App.runs(a: App, act: keymonk.actions.Action) -> bool {
     for r in a.running {
         if r.kind != act.kind { continue }
-        if r.kind == keymonk.actions.Kind.KeepAwake || r.name == act.value.trim() || r.detail == act.value.trim() { return true }
+        if r.kind == keymonk.actions.Kind.KeepAwake || r.name == act.value.trim() || r.detail == act.value.trim() || (r.kind == keymonk.actions.Kind.RunScript && (r.detail == keymonk.actions.last_part(act.value) || r.name == act.default_name())) { return true }
     }
     false
 }

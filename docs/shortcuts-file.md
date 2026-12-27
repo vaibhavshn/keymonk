@@ -44,7 +44,7 @@ folder = "~/code/shop"
 | `after_leader` | The key to press after the leader, such as `"d"` |
 | `name` | Your own name for it |
 | `app`, `app_id` | The app's name and its bundle identifier |
-| `value` | The file, link, command, text or keys |
+| `value` | The file, link, command, script, text, keys, or the name of an Apple Shortcut |
 | `folder` | Where a command runs |
 | `profile`, `profile_name` | A browser profile's folder and the name you see |
 | `on` | `false` turns it off |
@@ -55,11 +55,35 @@ folder = "~/code/shop"
 |---|---|
 | Apps | `open-app`, `new-tab`, `new-window`, `quit-app` |
 | Files and links | `open-file`, `open-link` |
-| Mac controls | `dark-mode`, `keep-awake`, `sleep-display`, `screen-saver`, `mute`, `volume-up`, `volume-down`, `mission-control`, `screenshot` |
-| Commands and text | `run-command`, `run-shortcut`, `copy-text`, `press-keys` |
+| Mac controls | `dark-mode`, `keep-awake`, `sleep-display`, `lock-screen`, `do-not-disturb`, `screen-saver`, `mute`, `volume-up`, `volume-down`, `mission-control`, `screenshot` |
+| Commands and text | `run-command`, `run-script`, `run-shortcut`, `copy-text`, `paste-text`, `press-keys`, `chain` |
+
+`do-not-disturb` runs the Apple Shortcut named in `value`, because macOS lets no other app switch it.
+
+## Several steps
+
+A `chain` has a `[[shortcut.step]]` for each thing it does, in order. A step takes the same keys as a shortcut,
+except `keys`, `after_leader`, `name` and `on`.
+
+```toml
+[[shortcut]]
+name = "Start work"
+keys = "ctrl+alt+s"
+do = "chain"
+
+[[shortcut.step]]
+do = "open-app"
+app = "Zed"
+app_id = "dev.zed.Zed"
+
+[[shortcut.step]]
+do = "run-command"
+value = "docker compose up -d"
+folder = "~/code/shop"
+```
 
 ## What needs your OK
 
-Commands, Apple Shortcuts, key presses, files and links that don't start with `http` stay off until you
+Commands, scripts, Apple Shortcuts, pasted text, key presses, files and links that don't start with `http` stay off until you
 allow them in Keymonk, even with `on = true`. Changing one letter asks again. What you've allowed is kept
 apart from this file, so sharing the file never shares your approval.

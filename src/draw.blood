@@ -394,10 +394,13 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
                 let code = v.style(ui.Style { bg: .Some(ov(t, 0.05)), radius: 7.0 })
                 v.col("c", ui.Box { w: .Fill, gap: 4.0, style: code, pad: ui.Insets.xy(11.0, 9.0) }) { mut v =>
-                    // The whole command, however long: nothing may hide behind an ellipsis here.
-                    para_max(mut v, "v", visible(review_text(s.action)), c(t.text), 11.0, ui.FACE_MONO, w - 50.0, 400)
-                    if !s.action.folder.trim().is_empty() { para(mut v, "in", "Runs in ${visible(s.action.folder)}", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
-                    if !s.action.app_id.is_empty() { para(mut v, "app", "App: ${visible(s.action.app)} (${visible(s.action.app_id)})", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+                    review_lines(t, mut v, s.action, w)
+                    for i in 0..s.action.steps.len() {
+                        v.col_at("step", i, ui.Box { w: .Fill, gap: 3.0, pad: ui.Insets { top: if i == 0 { 0.0 } else { 6.0 } } }) { mut v =>
+                            tx(mut v, "n", "${i + 1}. ${s.action.steps[i].kind.title()}", c(t.dim), 11.0, ui.FACE_MEDIUM)
+                            review_lines(t, mut v, s.action.steps[i], w)
+                        }
+                    }
                 }
                 v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                     button(t, mut v, "ok", "Allow and turn on", "shield-check", Look.Main, Msg.Allow { uid: s.uid })
@@ -408,7 +411,12 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn review_text(x: keymonk.actions.Action) -> str { if x.value.is_empty() { x.kind.title() } else { x.value.clone() } }
+/// The whole command, however long: nothing may hide behind an ellipsis here.
+priv fn review_lines(t: Theme, mut v: ui.View<Msg>, x: keymonk.actions.Action, w: f32) {
+    if x.kind != keymonk.actions.Kind.Chain && !x.value.is_empty() { para_max(mut v, "v", visible(x.value), c(t.text), 11.0, ui.FACE_MONO, w - 50.0, 400) }
+    if !x.folder.trim().is_empty() { para(mut v, "in", "Runs in ${visible(x.folder)}", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+    if !x.app_id.is_empty() { para(mut v, "app", "App: ${visible(x.app)} (${visible(x.app_id)})", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+}
 
 /// Shows characters that would otherwise be invisible, so a command can't hide part of itself.
 pub fn visible(s: str) -> str {

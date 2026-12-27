@@ -14,6 +14,8 @@ pub struct Job {
     /// What the pages and the menu show it as. None for the small helpers nobody needs to see.
     pub kind: Option<keymonk.actions.Kind> = .None
     pub id: u32 = 0u32
+    /// Marks the program a chain waits for; 0 for all others.
+    pub tag: u32 = 0u32
     pub name: str = ""
     /// When it was asked to stop, or 0.
     pub stop_at: u64 = 0
@@ -63,6 +65,12 @@ pub fn nap(jobs: Vec<Job>, now: u64) -> u64 {
 
 /// Collects programs that finished. Answers a message for each one that failed.
 pub fn collect(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
+    let none: Vec<u32> = []
+    collect_marked(mut jobs, mut rx, mut none)
+}
+
+/// The same, and notes in `bad` the mark of each one that failed.
+pub fn collect_marked(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes, mut bad: Vec<u32>) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
     let out: Vec<str> = []
     let i: u64 = 0
     while i < jobs.len() {
@@ -71,11 +79,11 @@ pub fn collect(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes) -> Vec<str> needs { 
         let .Some(e) = gone else { i += 1; continue }
         if jobs[i].log.is_empty() { let _ = read_err(mut jobs[i], mut rx) }
         if jobs.try_remove(i) is .Some(j) {
-            let Job { child, label, controls, command, err, ended, log, .. } = move j
+            let Job { child, label, controls, command, err, ended, log, tag, .. } = move j
             let _ = try std.sys.IoChild.wait(move child)
             let said = failure(e, label, controls, command, if log.is_empty() { std.text.from_utf8_lossy(err.view_of()) } else { last_printed(log) })
             if !log.is_empty() { let _ = try std.sys.Fs.remove(log); let _ = try std.sys.Fs.remove("$log.command") }
-            if !said.is_empty() && !ended { out.push(said) }
+            if !said.is_empty() && !ended { out.push(said); if tag != 0u32 { bad.push(tag) } }
         } else { i += 1 }
     }
     out
@@ -147,8 +155,9 @@ pub fn find_apps(home: str) -> Vec<AppEntry> needs { std.sys.Fs, keymonk.mac.Obj
 /// Adds apps your shortcuts use that live somewhere else, so they get their own icon too and
 /// aren't called missing.
 pub fn add_used(mut a: App) needs { keymonk.mac.Objc } {
-    for s in a.items {
-        let id = s.action.app_id.clone()
+    let used: Vec<str> = []
+    for s in a.items { used.push(s.action.app_id.clone()); for x in s.action.steps { used.push(x.app_id.clone()) } }
+    for id in used {
         if id.is_empty() { continue }
         let have = false
         for e in a.apps { if e.id == id { have = true; break } }
@@ -156,7 +165,7 @@ pub fn add_used(mut a: App) needs { keymonk.mac.Objc } {
         let path = keymonk.mac.path_of_app(id)
         if path.is_empty() { continue }
         let file = keymonk.actions.last_part(path)
-        a.apps.push(AppEntry { name: if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file }, id, path })
+        a.apps.push(AppEntry { name: if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file }, id: id.clone(), path })
     }
 }
 

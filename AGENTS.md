@@ -14,7 +14,7 @@ view.
 - [docs/shortcuts-file.md](docs/shortcuts-file.md): every key and value in `shortcuts.toml`
 - [.github/SECURITY.md](.github/SECURITY.md): reporting a security problem
 - [docs/plans/](docs/plans/): plans for groups, window control and a `keymonk` command. Each says at the top whether
-  it's approved. Don't build one that's still waiting.
+  it's approved. Don't build one that isn't.
 
 ## Layout
 

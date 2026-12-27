@@ -687,6 +687,12 @@ pub fn ask_to_press() needs { Press } {
     if std.os.target() is .MacOs { let _ = Press.ask() }
 }
 
+/// Whether any of Command, Option, Control and Shift is down right now.
+pub fn holding() -> bool needs { Objc } {
+    if std.os.target() is .MacOs { return (Objc.mods_down(Objc.event_class()) & 0x1E0000u64) != 0u64 }
+    false
+}
+
 /// Presses and releases a shortcut in whichever app is in front.
 pub fn press(c: keymonk.keys.Chord) needs { Press } {
     if std.os.target() is .MacOs {

@@ -23,12 +23,18 @@ pub enum Kind {
     RunShortcut
     CopyText
     PressKeys
+    LockScreen
+    DoNotDisturb
+    PasteText
+    RunScript
+    /// Several other actions, one after the other.
+    Chain
 }
 
 pub fn all() -> Vec<Kind> {
-    [.OpenApp, .NewTab, .NewWindow, .QuitApp, .OpenPath, .OpenUrl, .DarkMode, .KeepAwake, .DisplaySleep,
-     .ScreenSaver, .Mute, .VolumeUp, .VolumeDown, .MissionControl, .Screenshot, .RunCommand, .RunShortcut,
-     .CopyText, .PressKeys]
+    [.OpenApp, .NewTab, .NewWindow, .QuitApp, .OpenPath, .OpenUrl, .LockScreen, .DisplaySleep, .DoNotDisturb, .DarkMode,
+     .KeepAwake, .ScreenSaver, .Mute, .VolumeUp, .VolumeDown, .MissionControl, .Screenshot, .Chain, .RunCommand,
+     .RunScript, .RunShortcut, .PasteText, .CopyText, .PressKeys]
 }
 
 /// The word used in the shortcuts file.
@@ -39,6 +45,7 @@ pub fn Kind.id(k: Kind) -> str {
         .DisplaySleep => "sleep-display", .ScreenSaver => "screen-saver", .Mute => "mute", .VolumeUp => "volume-up",
         .VolumeDown => "volume-down", .MissionControl => "mission-control", .Screenshot => "screenshot",
         .RunCommand => "run-command", .RunShortcut => "run-shortcut", .CopyText => "copy-text", .PressKeys => "press-keys",
+        .LockScreen => "lock-screen", .DoNotDisturb => "do-not-disturb", .PasteText => "paste-text", .RunScript => "run-script", .Chain => "chain",
     }
 }
 
@@ -51,10 +58,11 @@ pub fn Kind.title(k: Kind) -> str {
     match k {
         .OpenApp => "Open an app", .NewTab => "New tab in an app", .NewWindow => "New window in an app", .QuitApp => "Quit an app",
         .OpenPath => "Open a file or folder", .OpenUrl => "Open a link", .DarkMode => "Toggle dark mode",
-        .KeepAwake => "Keep the Mac awake", .DisplaySleep => "Turn the display off", .ScreenSaver => "Start the screen saver",
+        .KeepAwake => "Keep the Mac awake", .DisplaySleep => "Sleep the display", .ScreenSaver => "Start the screen saver",
         .Mute => "Mute or unmute", .VolumeUp => "Volume up", .VolumeDown => "Volume down", .MissionControl => "Mission Control",
         .Screenshot => "Screenshot tools", .RunCommand => "Run a command", .RunShortcut => "Run an Apple Shortcut",
         .CopyText => "Copy saved text", .PressKeys => "Press keys in an app",
+        .LockScreen => "Lock the screen", .DoNotDisturb => "Toggle Do Not Disturb", .PasteText => "Paste a snippet", .RunScript => "Run a script", .Chain => "Do several things",
     }
 }
 
@@ -80,6 +88,11 @@ pub fn Kind.about(k: Kind) -> str {
         .RunShortcut => "Anything from the Shortcuts app.",
         .CopyText => "Puts a snippet on the clipboard.",
         .PressKeys => "For apps that can't be controlled otherwise.",
+        .LockScreen => "Your apps keep running.",
+        .DoNotDisturb => "Through a shortcut in the Shortcuts app.",
+        .PasteText => "Types it into the app you're in.",
+        .RunScript => "AppleScript, shell, Python and others.",
+        .Chain => "One shortcut, several steps in order.",
     }
 }
 
@@ -91,7 +104,7 @@ pub fn Kind.group(k: Kind) -> Group {
     match k {
         .OpenApp | .NewTab | .NewWindow | .QuitApp => .Apps,
         .OpenPath | .OpenUrl => .Open,
-        .RunCommand | .RunShortcut | .CopyText | .PressKeys => .Developer,
+        .RunCommand | .RunShortcut | .RunScript | .Chain | .CopyText | .PasteText | .PressKeys => .Developer,
         _ => .System,
     }
 }
@@ -125,12 +138,19 @@ pub fn Kind.icon(k: Kind) -> str {
         .ScreenSaver => "sparkles", .Mute => "volume-x", .VolumeUp => "volume-2", .VolumeDown => "volume-1",
         .MissionControl => "layout-grid", .Screenshot => "camera", .RunCommand => "terminal", .RunShortcut => "workflow",
         .CopyText => "clipboard", .PressKeys => "keyboard",
+        .LockScreen => "lock", .DoNotDisturb => "bell-off", .PasteText => "clipboard-paste", .RunScript => "scroll-text", .Chain => "layers",
     }
 }
 
 pub fn Kind.wants_app(k: Kind) -> bool {
     match k { .OpenApp | .NewTab | .NewWindow | .QuitApp | .PressKeys => true, _ => false }
 }
+
+/// Text that may have several lines.
+pub fn Kind.keeps_lines(k: Kind) -> bool { k == Kind.CopyText || k == Kind.PasteText }
+
+/// Whether it runs something the person made in the Shortcuts app.
+pub fn Kind.wants_shortcut(k: Kind) -> bool { k == Kind.RunShortcut || k == Kind.DoNotDisturb }
 
 /// Files and links can be opened with a chosen app, or with their usual one.
 pub fn Kind.app_optional(k: Kind) -> bool { k == Kind.OpenPath || k == Kind.OpenUrl }
@@ -154,15 +174,15 @@ pub const PROFILE_ABOUT: str = "Chrome, Brave, Edge, Vivaldi or Firefox."
 /// The label of the one text the action needs, or "" when it needs none.
 pub fn Kind.value_label(k: Kind) -> str {
     match k {
-        .OpenPath => "File or folder", .OpenUrl => "Link", .RunCommand => "Command", .RunShortcut => "Name in the Shortcuts app",
-        .CopyText => "Text", .PressKeys => "Keys to press", _ => "",
+        .OpenPath => "File or folder", .OpenUrl => "Link", .RunCommand => "Command", .RunShortcut | .DoNotDisturb => "Shortcut",
+        .CopyText | .PasteText => "Text", .PressKeys => "Keys to press", .RunScript => "Script file", _ => "",
     }
 }
 
 pub fn Kind.value_hint(k: Kind) -> str {
     match k {
         .OpenPath => "~/code/my-project", .OpenUrl => "https://", .RunCommand => "make deploy",
-        .RunShortcut => "Start focus", .CopyText => "Text to copy", _ => "",
+        .RunShortcut => "Start focus", .CopyText => "Text to copy", .PasteText => "Text to paste", .RunScript => "~/scripts/tidy.sh", _ => "",
     }
 }
 
@@ -176,6 +196,8 @@ pub struct Action {
     /// A browser profile: what the browser calls it, and the name people see.
     pub profile: str = ""
     pub profile_name: str = ""
+    /// What a chain does, in order. A chain can't hold another chain.
+    pub steps: Vec<Action> = []
 }
 
 /// One thing for the app to do now.
@@ -187,12 +209,22 @@ pub enum Step {
     /// Start a program directly, with no shell in between.
     Run { program: str, args: Vec<str>, folder: str, label: str, controls: str }
     CopyText { text: str }
+    PasteText { text: str }
+    /// Only for a chain, whose steps are planned one at a time.
+    Several
     Awake
     Press { id: str, name: str, keys: str }
     Fail { why: str }
 }
 
 pub const SYSTEM_EVENTS: str = "System Events"
+
+/// macOS has no command for locking the screen, only this call inside its login code. Asking it from
+/// AppleScript's JavaScript needs no permission, which pressing Control Command Q for someone would.
+const LOCK_SCRIPT: str = "ObjC.import('Foundation'); $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/login.framework').load; ObjC.bindFunction('SACLockScreenImmediate', ['int', []]); $.SACLockScreenImmediate()"
+
+/// Runs a script file the way it asks for: by itself when it can be started, else by its ending.
+const SCRIPT_RUNNER: str = "if [ -x \"$1\" ]; then exec \"$1\"; fi; case \"$1\" in *.py) exec python3 \"$1\";; *.js|*.mjs) exec node \"$1\";; *.rb) exec ruby \"$1\";; *.pl) exec perl \"$1\";; *.swift) exec swift \"$1\";; *.bash) exec bash \"$1\";; *.fish) exec fish \"$1\";; *) exec zsh \"$1\";; esac"
 
 const DARK_SCRIPT: str = "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"
 
@@ -272,8 +304,8 @@ pub fn Action.problem(a: Action) -> str {
     let v = a.value.trim()
     if a.takes_profile() && !a.profile.is_empty() && !keymonk.browsers.key_ok(a.profile) { return "Choose the profile again." }
     match a.kind {
-        .OpenPath => {
-            if v.is_empty() { return "Choose a file or folder." }
+        .OpenPath | .RunScript => {
+            if v.is_empty() { return if a.kind == Kind.RunScript { "Choose a script." } else { "Choose a file or folder." } }
             if !v.starts_with("/") && v != "~" && !v.starts_with("~/") { return "Start the path with / or ~/" }
         }
         .OpenUrl => {
@@ -281,8 +313,17 @@ pub fn Action.problem(a: Action) -> str {
             if v.contains(" ") { return "A link can't contain spaces." }
         }
         .RunCommand => if v.is_empty() { return "Enter a command." },
-        .RunShortcut => if v.is_empty() { return "Enter the name of a shortcut." },
+        .RunShortcut | .DoNotDisturb => if v.is_empty() { return "Choose a shortcut." },
         .CopyText => if v.is_empty() { return "Enter the text to copy." },
+        .PasteText => if v.is_empty() { return "Enter the text to paste." },
+        .Chain => {
+            if a.steps.is_empty() { return "Add a step." }
+            for i in 0..a.steps.len() {
+                if a.steps[i].kind == Kind.Chain { return "Step ${i + 1} can't be another list of steps." }
+                let p = a.steps[i].problem()
+                if !p.is_empty() { return "Step ${i + 1}: $p" }
+            }
+        }
         .PressKeys => if keymonk.keys.parse(v).is_none() { return "Record the keys to press." },
         _ => {}
     }
@@ -329,7 +370,7 @@ pub fn Action.plan(a: Action, home: str, shell: str) -> Step {
         }
         .DarkMode => script(DARK_SCRIPT, "Toggle dark mode", SYSTEM_EVENTS),
         .KeepAwake => Step.Awake,
-        .DisplaySleep => run("/usr/bin/pmset", ["displaysleepnow"], "Turn the display off"),
+        .DisplaySleep => run("/usr/bin/pmset", ["displaysleepnow"], "Sleep the display"),
         .ScreenSaver => run("/usr/bin/open", ["-a", "ScreenSaverEngine"], "Start the screen saver"),
         .Mute => script("set volume output muted (not (output muted of (get volume settings)))", "Mute or unmute", ""),
         .VolumeUp => script("set volume output volume ((output volume of (get volume settings)) + 6)", "Volume up", ""),
@@ -341,8 +382,21 @@ pub fn Action.plan(a: Action, home: str, shell: str) -> Step {
             let sh = if shell.starts_with("/") { shell.clone() } else { "/bin/zsh" }
             Step.Run { program: sh, args: ["-lc", a.value.clone()], folder: f, label: a.value.trim(), controls: "" }
         }
-        .RunShortcut => run("/usr/bin/shortcuts", ["run", "--", a.value.trim()], "Shortcut ${a.value.trim()}"),
+        .RunShortcut | .DoNotDisturb => run("/usr/bin/shortcuts", ["run", "--", a.value.trim()], "Shortcut ${a.value.trim()}"),
         .CopyText => Step.CopyText { text: a.value.clone() },
+        .PasteText => Step.PasteText { text: a.value.clone() },
+        .LockScreen => run("/usr/bin/osascript", ["-l", "JavaScript", "-e", LOCK_SCRIPT], "Lock the screen"),
+        .RunScript => {
+            let p = expand(a.value, home)
+            let low = keymonk.keys.lower(p)
+            let label = last_part(p)
+            let at = parent(p)
+            if low.ends_with(".scpt") || low.ends_with(".applescript") || low.ends_with(".scptd") { Step.Run { program: "/usr/bin/osascript", args: [p], folder: at, label, controls: "" } }
+            else if low.ends_with(".jxa") { Step.Run { program: "/usr/bin/osascript", args: ["-l", "JavaScript", p], folder: at, label, controls: "" } }
+            // A login shell, so python3, node and the like are found where they are in a terminal.
+            else { Step.Run { program: "/bin/zsh", args: ["-lc", SCRIPT_RUNNER, "keymonk", p], folder: at, label, controls: "" } }
+        }
+        .Chain => Step.Several,
     }
 }
 
@@ -353,7 +407,8 @@ pub enum Needs { Nothing, Automation, KeyPresses }
 pub fn Action.needs(a: Action) -> Needs {
     match a.kind {
         .DarkMode => .Automation,
-        .PressKeys => .KeyPresses,
+        .PressKeys | .PasteText => .KeyPresses,
+        .Chain => { let most = Needs.Nothing; for s in a.steps { let n = s.needs(); if n == Needs.KeyPresses { return n }; if n == Needs.Automation { most = n } }; most }
         .NewTab if keymonk.browsers.family(a.app_id) == keymonk.browsers.Family.Firefox => .Nothing,
         .NewWindow if a.takes_profile() => .Nothing,
         .NewTab => if tab_script(a.app_id).is_some() || window_script(a.app_id).is_some() || a.app_id.is_empty() { Needs.Automation } else { Needs.KeyPresses },
@@ -366,7 +421,8 @@ pub fn Action.needs(a: Action) -> Needs {
 /// the person has seen and allowed exactly this text.
 pub fn Action.risky(a: Action) -> bool {
     match a.kind {
-        .RunCommand | .RunShortcut | .PressKeys | .OpenPath => true,
+        .RunCommand | .RunShortcut | .DoNotDisturb | .RunScript | .PasteText | .PressKeys | .OpenPath => true,
+        .Chain => { for s in a.steps { if s.risky() { return true } }; false }
         .OpenUrl => { let s = scheme(full_url(a.value)); s != "https" && s != "http" }
         _ => false,
     }
@@ -380,6 +436,7 @@ pub fn Action.fingerprint(a: Action) -> str {
         b.push_byte(':')
         b.push_str(part)
     }
+    for s in a.steps { b.push_byte('+'); b.push_str(s.fingerprint()) }
     hex(std.crypto.sha256(b.view_of()))
 }
 
@@ -405,6 +462,9 @@ pub fn Action.default_name(a: Action) -> str {
         .RunCommand => if a.value.trim().is_empty() { "Run a command" } else { "Run ${a.value.trim()}" },
         .RunShortcut => if a.value.trim().is_empty() { "Run an Apple Shortcut" } else { a.value.trim() },
         .PressKeys => match keymonk.keys.parse(a.value) { .Some(c) => "Press ${c.words()} in $app", .None => "Press keys in $app" },
+        .PasteText => if a.value.trim().is_empty() { "Paste a snippet" } else { "Paste \"${first_line(a.value)}\"" },
+        .RunScript => if a.value.trim().is_empty() { "Run a script" } else { "Run ${last_part(a.value)}" },
+        .Chain => match a.steps.len() { 0 => "Do several things", 1 => a.steps[0].default_name(), 2 => "${a.steps[0].default_name()}, then ${lower_first(a.steps[1].default_name())}", n => "${a.steps[0].default_name()} and ${n - 1} more" },
         _ => a.kind.title(),
     }
 }
@@ -424,11 +484,27 @@ pub fn Action.detail(a: Action) -> str {
         }
         .RunCommand => if a.folder.trim().is_empty() { a.value.trim() } else { "${a.value.trim()} in ${a.folder.trim()}" },
         .RunShortcut => "Apple Shortcuts",
-        .CopyText => a.value.trim(),
+        .CopyText | .PasteText | .RunScript => a.value.trim(),
+        .DoNotDisturb => if a.value.trim().is_empty() { "Apple Shortcuts" } else { "Runs ${a.value.trim()}" },
+        .Chain => { let names: Vec<str> = []; for s in a.steps { names.push(s.default_name()) }; std.text.join(names, ", ") }
         .PressKeys => if a.app.is_empty() { "" } else { "In ${a.app}" },
         _ => { let t = a.kind.about(); if t.ends_with(".") { t[0..t.len() - 1].clone() } else { t } }
     }
 }
+
+/// The folder a file is in, or "" when that can't be told.
+pub fn parent(path: str) -> str {
+    let i = path.len()
+    while i > 1 { i -= 1; if path.byte(i) == '/' { return path[0..i].clone() } }
+    ""
+}
+
+priv fn first_line(s: str) -> str {
+    for l in s.lines() { let t = l.trim(); if !t.is_empty() { return keymonk.short(t, 40) } }
+    ""
+}
+
+priv fn lower_first(s: str) -> str { if s.is_empty() || s.byte(0) >= 128u8 { return s.clone() }; "${keymonk.keys.lower(s[0..1].clone())}${s[1..s.len()]}" }
 
 pub fn last_part(path: str) -> str {
     let p = path.trim()

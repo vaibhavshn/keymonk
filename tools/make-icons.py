@@ -67,6 +67,10 @@ KINDS = [
     "arrow-left",
     "arrow-up",
     "arrow-down",
+    "bell-off",
+    "clipboard-paste",
+    "scroll-text",
+    "layers",
 ]
 
 def arc_to_cubics(x1, y1, rx, ry, phi, fa, fs, x2, y2):

@@ -1,0 +1,105 @@
+/// Several actions on one shortcut, and pasting a snippet: things that take more than one moment.
+namespace keymonk
+
+/// A step that's still going after this long keeps going, and the next one starts.
+pub const STEP_PATIENCE: u64 = 5_000_000_000u64
+
+/// A shortcut with several steps, while it runs.
+pub struct Chain {
+    pub on: bool = false
+    pub name: str = ""
+    pub steps: Vec<keymonk.actions.Action> = []
+    /// How many steps have started.
+    pub at: u64 = 0
+    pub since: u64 = 0
+    /// The mark on the program this step started, or 0.
+    pub tag: u32 = 0u32
+    /// The app that has to come to the front before the next step, or "".
+    pub front: str = ""
+}
+
+@derive(Eq)
+pub enum Turn { Wait, Next, Over, Failed }
+
+/// What to do about a chain now. `pressing` says keys or a snippet are still on their way, `busy`
+/// that the step's program still runs, `failed` that it went wrong, and `front` names the app in front.
+pub fn Chain.turn(c: Chain, now: u64, pressing: bool, busy: bool, failed: bool, front: str) -> Turn {
+    if failed { return .Failed }
+    if c.at > 0 && now < c.since + STEP_PATIENCE {
+        if pressing || busy { return .Wait }
+        // An app is open before it's in front, and the next step may type into it.
+        if !c.front.is_empty() && front != c.front { return .Wait }
+    }
+    if c.at >= c.steps.len() { Turn.Over } else { Turn.Next }
+}
+
+/// A snippet on its way into the app in front.
+pub struct Paste {
+    pub on: bool = false
+    pub text: str = ""
+    /// What was on the clipboard, to put back.
+    pub was: Option<str> = .None
+    pub pressed: bool = false
+    pub at: u64 = 0
+}
+
+/// Reads the names of the person's Apple Shortcuts. Asking takes the Mac up to a second or two, so it
+/// happens beside everything else.
+pub struct Names {
+    /// The program that lists them, while it runs: one at most.
+    pub on: Vec<std.sys.IoChild> = []
+    pub got: std.bytes.Bytes
+    pub since: u64 = 0
+}
+
+pub fn names() -> Names { Names { got: std.bytes.Bytes.new() } }
+
+pub fn Names.busy(n: Names) -> bool { !n.on.is_empty() }
+
+pub const SHORTCUTS: str = "/usr/bin/shortcuts"
+
+pub fn Names.ask(mut n: Names, program: str, now: u64) needs { std.sys.Process } {
+    if n.busy() { return }
+    let cmd = std.sys.command(program)
+    std.sys.arg(mut cmd, "list")
+    n.got.clear()
+    n.since = now
+    match move try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }) {
+        .Ok(child) => n.on.push(move child),
+        .Err(_) => {}
+    }
+}
+
+/// The names once they're all here. After ten seconds without an end, what came so far has to do.
+pub fn Names.poll(mut n: Names, mut rx: std.bytes.Bytes, now: u64) -> Option<Vec<str>> needs { std.sys.Process } {
+    if n.on.is_empty() { return .None }
+    let over = now > n.since + 10_000_000_000u64
+    let turns: u64 = 0
+    while !over && turns < 16 {
+        turns += 1
+        rx.clear()
+        match try n.on[0].read_stdout_within(mut rx, 0) {
+            .Ok(0) => over = true,
+            .Ok(_) => if n.got.len() < 1_000_000 { n.got.push_bytes(rx.view_of()) },
+            .Err(_) => break,
+        }
+    }
+    if !over { return .None }
+    if n.on.try_remove(0) is .Some(child) { std.sys.IoChild.abort(move child) }
+    .Some(read_names(std.text.from_utf8_lossy(n.got.view_of())))
+}
+
+/// One name to a line, in the order the Shortcuts app has them.
+pub fn read_names(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.lines() { let t = l.trim(); if !t.is_empty() && !out.contains(t) { out.push(t.clone()) } }
+    out.sort_by { x, y => let a = keymonk.keys.lower(x); let b = keymonk.keys.lower(y); if a < b { Ordering.Less } else if b < a { Ordering.Greater } else { Ordering.Equal } }
+    out
+}
+
+/// The one that's most likely meant for Do Not Disturb, or "".
+pub fn quiet_one(list: Vec<str>) -> str {
+    for want in ["toggle do not disturb", "do not disturb", "dnd"] { for n in list { if keymonk.keys.lower(n) == want { return n.clone() } } }
+    for n in list { if keymonk.keys.lower(n).contains("do not disturb") { return n.clone() } }
+    ""
+}

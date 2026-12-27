@@ -33,6 +33,19 @@ ends. A file that grows past 20 MB is cut back.
   the window leaves it running, and Control C stops it.
 - Quitting Keymonk leaves commands running, but it no longer shows them after that.
 
+A script runs the same way. One that can be started by itself is, and any other goes to the program for its
+ending: `osascript` for AppleScript, `python3`, `node`, `ruby`, `bash`, and `zsh` for the rest.
+
+## Several steps, and pasting
+
+- **Steps** wait for each other: for a command to end, or for an app to be in front. One that's still busy after
+  five seconds keeps going while the next one starts. If one fails, the rest don't run.
+- **Paste a snippet** puts the text on the clipboard, presses Command V, and puts back the text that was there about
+  half a second later. A picture or a file that was on the clipboard isn't put back.
+- **Lock the screen** uses the call behind the Apple menu's own item, which Apple doesn't document. It needs no
+  permission.
+- **Do Not Disturb** goes through an Apple Shortcut, because macOS gives other apps no way to switch it.
+
 ## Updates
 
 Ten seconds after it starts, and then once a day, Keymonk asks GitHub for the newest release. A newer one

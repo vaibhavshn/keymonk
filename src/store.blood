@@ -64,6 +64,10 @@ priv fn chord_of(t: toml.Value, key: str, where: str, fallback: Option<keymonk.k
     c
 }
 
+priv fn action_of(t: toml.Value, kind: keymonk.actions.Kind, steps: Vec<keymonk.actions.Action>) -> keymonk.actions.Action {
+    keymonk.actions.Action { kind, app: text_of(t, "app"), app_id: text_of(t, "app_id"), value: text_of(t, "value"), folder: text_of(t, "folder"), profile: text_of(t, "profile"), profile_name: text_of(t, "profile_name"), steps: steps.clone() }
+}
+
 pub fn parse(text: str) -> Reading {
     let root = toml.parse(text) catch { e => { return Reading.Broken { why: "$e" } } }
     let problems: Vec<str> = []
@@ -91,13 +95,24 @@ pub fn parse(text: str) -> Reading {
             let lead = keymonk.keys.lower(text_of(t, "after_leader").trim().clone())
             let lead_name = if lead.is_empty() { "" } else { match keymonk.keys.code_of(lead) { .Some(c) => keymonk.keys.name_of(c) ?? "", .None => "" } }
             if !lead.is_empty() && !leader_ok(lead_name) { problems.push("$where: \"$lead\" can't follow the leader key."); lead_name = "" }
+            let steps: Vec<keymonk.actions.Action> = []
+            if kind == keymonk.actions.Kind.Chain { if t.get_array("step") is .Some(parts) {
+                for p in parts {
+                    let does = text_of(p, "do")
+                    match keymonk.actions.from_id(does) {
+                        .Some(k) if k != keymonk.actions.Kind.Chain => steps.push(action_of(p, k, [])),
+                        // Leaving a step out would change what the rest does, so the whole chain waits for a fix.
+                        _ => { problems.push("$where: step ${steps.len() + 1} has an action Keymonk doesn't know, \"$does\"."); steps.clear(); break }
+                    }
+                }
+            } }
             items.push(Shortcut {
                 name: given,
                 keys: chord_of(t, "keys", where, .None, mut problems),
                 cap: text_of(t, "key_label"),
                 leader: lead_name,
                 on: t.get_bool("on") ?? true,
-                action: keymonk.actions.Action { kind, app: text_of(t, "app"), app_id: text_of(t, "app_id"), value: text_of(t, "value"), folder: text_of(t, "folder"), profile: text_of(t, "profile"), profile_name: text_of(t, "profile_name") },
+                action: action_of(t, kind, steps),
             })
         }
     }
@@ -126,6 +141,18 @@ pub const HEADER: str = """
 
 """
 
+priv fn write_action(mut out: std.bytes.Bytes, x: keymonk.actions.Action) {
+    line(mut out, "do", x.kind.id())
+    if !x.app.is_empty() { line(mut out, "app", x.app) }
+    if !x.app_id.is_empty() { line(mut out, "app_id", x.app_id) }
+    if !x.value.is_empty() { line(mut out, "value", x.value) }
+    if !x.folder.is_empty() { line(mut out, "folder", x.folder) }
+    if x.takes_profile() && !x.profile.is_empty() {
+        line(mut out, "profile", x.profile)
+        if !x.profile_name.is_empty() { line(mut out, "profile_name", x.profile_name) }
+    }
+}
+
 pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str(HEADER)
@@ -142,16 +169,9 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
         if s.keys is .Some(c) { line(mut out, "keys", c.text()) }
         if !s.cap.is_empty() { line(mut out, "key_label", s.cap) }
         if !s.leader.is_empty() { line(mut out, "after_leader", s.leader) }
-        line(mut out, "do", s.action.kind.id())
-        if !s.action.app.is_empty() { line(mut out, "app", s.action.app) }
-        if !s.action.app_id.is_empty() { line(mut out, "app_id", s.action.app_id) }
-        if !s.action.value.is_empty() { line(mut out, "value", s.action.value) }
-        if !s.action.folder.is_empty() { line(mut out, "folder", s.action.folder) }
-        if s.action.takes_profile() && !s.action.profile.is_empty() {
-            line(mut out, "profile", s.action.profile)
-            if !s.action.profile_name.is_empty() { line(mut out, "profile_name", s.action.profile_name) }
-        }
+        write_action(mut out, s.action)
         if !s.on { out.push_str("on = false\n") }
+        for x in s.action.steps { out.push_str("\n[[shortcut.step]]\n"); write_action(mut out, x) }
     }
     out.to_str() ?? ""
 }
