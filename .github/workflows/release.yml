@@ -91,6 +91,7 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-latest
+    environment: release   # waits for the maintainer's approval, and holds the signing key
     permissions:
       contents: write
       pull-requests: read
@@ -110,10 +111,23 @@ jobs:
           name: app
           path: build
 
+      - name: Sign it
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [[ -z "$RELEASE_SIGNING_KEY" ]]; then
+            echo "::warning::This release isn't signed, because RELEASE_SIGNING_KEY isn't set. Sign it by hand with tools/sign-release.sh $VERSION."
+            exit 0
+          fi
+          export KEYMONK_RELEASE_KEY="$RUNNER_TEMP/release-key"
+          trap 'rm -f "$KEYMONK_RELEASE_KEY"' EXIT
+          (umask 077 && printf '%s\n' "$RELEASE_SIGNING_KEY" > "$KEYMONK_RELEASE_KEY")
+          tools/sign-release.sh --file "$PWD/build/Keymonk-$VERSION-arm64.zip" "$VERSION"
+
       - name: Release
         run: |
           RELEASE_TAG="v$VERSION" tools/release-notes.sh > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip" \
+          gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip"* \
             --target "$GITHUB_SHA" --title "Keymonk $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
       - uses: actions/checkout@v7

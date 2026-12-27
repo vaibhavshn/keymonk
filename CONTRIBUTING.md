@@ -91,15 +91,16 @@ the cask in [homebrew-tap](https://github.com/vaibhavshn/homebrew-tap).
 1. On `dev`, raise the version in `package.blood`, `src/model.blood` and `assets/Info.plist`.
    `tools/version.sh` checks that they agree.
 2. Merge `dev` into `main`.
-3. When the release is out, sign it on your own Mac with `tools/sign-release.sh` and its version.
+3. When the build has passed, approve the release under Actions on GitHub. It's signed and published then.
 
 Commit titles become the release notes, so write them for people who use Keymonk. `tools/release-notes.sh` shows
 the notes ahead of time.
 
 **The signing key.** Keymonk updates itself only to a release signed with the key that's built into the app. Make it
 once with `tools/sign-release.sh --new-key`, commit the change to `src/updates.blood`, and back up
-`~/.ssh/keymonk-release` somewhere that isn't GitHub. Without a key or a signature, Keymonk only says that a new
-version is out and how to get it with Homebrew.
+`~/.ssh/keymonk-release`. Then `tools/sign-release.sh --to-github` puts it into the `release` environment, where only
+a release from `main` that you approved can use it. If a release goes out unsigned, Keymonk only says that a new
+version is out and how to get it with Homebrew, until `tools/sign-release.sh` and its version sign it by hand.
 
 **The tap key.** The workflow updates the cask with a deploy key that can write to the tap, in a secret called
 `TAP_DEPLOY_KEY`. Without it the release is still made, and `tools/write-cask.sh` updates the cask by hand.

@@ -99,8 +99,8 @@ ending: `osascript` for AppleScript, `python3`, `node`, `ruby`, `bash`, and `zsh
 Ten seconds after it starts, and then once a day, Keymonk looks for a newer version. If there is one, it
 is downloaded to `~/Library/Caches/app.keymonk.Keymonk.update`, and it's only offered when:
 
-- the release is signed with Keymonk's release key, for exactly that version and download. The key isn't on
-  GitHub, so getting into the GitHub account isn't enough to send people an update
+- the release is signed with Keymonk's release key, for exactly that version and download. Only a release from
+  `main` that the maintainer approved can use the key
 - the file comes from this project's releases and matches the checksum that was signed
 - it unpacks to Keymonk, in the version the release promised
 - `codesign` finds nothing changed since it was signed
