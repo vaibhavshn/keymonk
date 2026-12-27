@@ -77,6 +77,9 @@
 <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
 <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
 <symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+<symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol>
+<symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+<symbol id="i-notebook-pen" viewBox="0 0 24 24"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></symbol>
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
 <symbol id="i-cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
 <symbol id="i-alt" viewBox="0 0 24 24"><path d="M3 3h6l6 18h6M14 3h7"/></symbol>
@@ -191,6 +194,35 @@
     <div class="did" id="did" role="status"></div>
   </div>
   <div class="panel" id="sets" tabindex="0" role="group" aria-label="A leader panel with groups"></div>
+</section>
+
+<section class="here">
+  <div class="tell">
+    <h2>One key, a different job in each app</h2>
+    <p>In your browser, Control Option T opens the site you're building. In your editor it starts that site, and everywhere else it opens the terminal. Choose the app in front, then press the keys.</p>
+  </div>
+  <div class="scene" id="scene">
+    <div class="win" data-in="web"><div class="bar"><i></i><i></i><i></i><b class="tab first">Pull requests</b><b class="tab new">localhost:3000</b></div>
+      <div class="leaf rows"><p>Bigger pictures on the product page</p><p>Show prices in the visitor's currency</p><p>Faster search on slow connections</p><p>Ask before the basket is emptied</p></div>
+      <div class="leaf wares up" aria-hidden="true"><h3>New this week</h3><div><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i></div></div></div>
+    <div class="win" data-in="code"><div class="bar"><i></i><i></i><i></i><b>basket.ts</b></div>
+      <pre class="leaf"><s>// What's in the basket, and what it comes to.</s>
+<q>export function</q> total(items: Item[]) {
+  <q>let</q> sum = 0
+  <q>for</q> (<q>const</q> i <q>of</q> items) sum += i.price * i.count
+  <q>return</q> sum
+}</pre>
+      <pre class="run up"><span>$</span> npm run dev
+<em>Ready</em> on http://localhost:3000</pre></div>
+    <div class="win" data-in="notes"><div class="bar"><i></i><i></i><i></i><b>Launch day</b></div>
+      <div class="leaf todo"><p class="x">Photos for the new lamps</p><p class="x">Prices in every currency</p><p>Email to the first customers</p><p>Switch the old site off</p></div>
+      <div class="shell up" aria-hidden="true"><b>Terminal</b><pre><span>~</span> <u></u></pre></div></div>
+    <div class="switch" id="switch" role="group" aria-label="The app in front"></div>
+  </div>
+  <div class="job">
+    <button class="caps" id="job" aria-label="Press Control Option T"><span class="cap3" data-press="ctrl"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-ctrl"/></svg></span><span class="cap3" data-press="alt"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#i-alt"/></svg></span><span class="cap3 blue" data-press="t">T</span></button>
+    <p id="does" role="status"></p>
+  </div>
 </section>
 
 <section class="moves">

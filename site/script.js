@@ -41,7 +41,7 @@ function show(code, down) {
     for (const s of $$(`[data-press=${MOD[code]}]`)) s.classList.toggle("down", down)
   }
 }
-const release = () => { for (const el of $$(".key.down,.stone.down,.shelf .down")) el.classList.remove("down") }
+const release = () => { for (const el of $$(".key.down,.stone.down,.shelf .down,.job .down")) el.classList.remove("down") }
 
 /** Presses a shortcut's keys on the page's keyboard, for someone who clicked instead. */
 function tap(code) {
@@ -66,7 +66,8 @@ function windowToggle(name, say) {
 const editor = $("#editor"), againKey = $("#again")
 const DO = {
   night() { root.dataset.theme = dark() ? "light" : "dark"; try { localStorage.setItem("look", root.dataset.theme) } catch {} look(); tell(dark() ? "Dark mode on" : "Dark mode off") },
-  terminal() { windowToggle("terminal", "Terminal") },
+  // On this page too, the same keys do something else where another app is in front.
+  terminal() { if (over.hidden && inView($(".here"))) { doJob(); return } windowToggle("terminal", "Terminal") },
   work() { windowToggle("work", "Work browser") },
   again() { const away = editor.classList.toggle("away"); againKey.setAttribute("aria-pressed", String(away)); tell(away ? "Editor hidden" : "Editor opened") },
   leader() { if (over.hidden && inView($(".sets"))) { startSets(); return } over.hidden ? openPanel() : closePanel() },
@@ -238,6 +239,30 @@ function setsKey(e) {
 }
 sets.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if ("back" in b.dataset) { pressed = ["k"]; openSet(""); drawPath() } else setLetter(b.dataset.set) })
 drawSets(); drawPath(); result()
+
+// ---- the same key in each app ----
+const scene = $("#scene"), switcher = $("#switch"), does = $("#does")
+const APPS = {
+  web: ["Browser", "globe", "Open the local site", "Only in your browser"],
+  code: ["Editor", "code", "Start the dev server", "Only in your editor"],
+  notes: ["Notes", "notebook-pen", "Open the terminal", "Everywhere else"],
+}
+let order = ["web", "code", "notes"]
+switcher.innerHTML = Object.entries(APPS).map(([id, [n, ic]]) => `<button data-app="${id}"><i>${svg(ic)}</i>${n}</button>`).join("")
+function drawApps() {
+  for (const w of $$("[data-in]", scene)) w.dataset.at = order.indexOf(w.dataset.in)
+  for (const b of $$("button", switcher)) b.setAttribute("aria-pressed", String(b.dataset.app === order[0]))
+  does.innerHTML = `<b>${APPS[order[0]][2]}</b><span>${APPS[order[0]][3]}</span>`
+}
+const toFront = id => { order = [id, ...order.filter(x => x !== id)]; drawApps() }
+switcher.addEventListener("click", e => { const b = e.target.closest("button"); if (b) toFront(b.dataset.app) })
+scene.addEventListener("pointerdown", e => { const w = e.target.closest("[data-in]"); if (w && w.dataset.in !== order[0]) toFront(w.dataset.in) })
+function doJob() {
+  $(`[data-in=${order[0]}]`, scene).classList.toggle("ran")
+  const t = $("[data-press=t]"); t.classList.add("down"); setTimeout(() => t.classList.remove("down"), 170)
+}
+$("#job").addEventListener("click", () => { hear(["ctrl", "alt", "t"]); doJob() })
+drawApps()
 
 // ---- windows ----
 const room = $("#room"), placed = $("#placed"), T = 1 / 3
