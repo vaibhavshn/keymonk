@@ -2,7 +2,7 @@
 /// that does is added to `todo`, and the main loop carries it out.
 namespace keymonk
 
-pub const VERSION: str = "0.8.0"
+pub const VERSION: str = "0.9.0"
 
 @derive(Copy, Eq)
 pub enum Page { List, Leader, Windows, Review, Running, Ideas, Permissions, Settings, Edit }
