@@ -65,7 +65,7 @@ standard library, and `share/skill/` in the folder you unpacked has every signat
 
 ## The site
 
-Open `site/index.html` in a browser, or run `npx wrangler dev` in `site/`. Links to its own files are relative,
-because it's served at the root of a Worker and under `/keymonk` on another domain. Its public address,
-`https://vaibhavshinde.com/keymonk`, is in the tags at the top of `index.html`. Give a font a new file name when
-you change it, because `site/_headers` lets browsers keep fonts for a year.
+Open `site/index.html` in a browser, or run `wrangler dev` in `site/` and visit `/keymonk/`. Use relative links
+for local files. The public address, `https://vaibhavshinde.com/keymonk/`, is in the tags at the top of
+`index.html`. Give a font a new file name when you change it, because `site/_headers` lets browsers keep
+fonts for a year.

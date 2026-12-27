@@ -1,8 +1,13 @@
-// The site on Cloudflare Workers: the files in this folder, with no code of its own.
-// .assetsignore lists the ones that aren't part of the site.
+// Serve the files in this folder under /keymonk without a Worker script.
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "keymonk",
   "compatibility_date": "2026-12-27",
-  "assets": { "directory": "." }
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "vaibhavshinde.com/keymonk", "zone_name": "vaibhavshinde.com" },
+    { "pattern": "vaibhavshinde.com/keymonk/*", "zone_name": "vaibhavshinde.com" }
+  ],
+  "assets": { "directory": ".", "base_path": "/keymonk" }
 }

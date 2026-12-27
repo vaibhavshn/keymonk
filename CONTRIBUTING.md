@@ -65,8 +65,13 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 
 ## The site
 
-`site/` is plain HTML, CSS and JavaScript with nothing to build. Open `site/index.html` in a browser to work
-on it. `site/wrangler.jsonc` tells Cloudflare Workers to serve that folder as it is.
+`site/` is plain HTML, CSS and JavaScript with nothing to build. Open `site/index.html` directly, or run
+`wrangler dev --config site/wrangler.jsonc` and visit `http://localhost:8787/keymonk/` to test the live URL layout.
+
+Deploy with `wrangler deploy --config site/wrangler.jsonc` (Wrangler 4.148.0 or later). The `keymonk` Worker
+serves `https://vaibhavshinde.com/keymonk/`; the bare `/keymonk` redirects to `/keymonk/` so relative asset URLs work.
+The Cloudflare zone's `keymonk_trailing_slash` redirect rule also handles bare URLs with query strings,
+which the exact Worker route does not match.
 
 ## Branches and releases
 
