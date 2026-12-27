@@ -42,11 +42,6 @@ brew install --cask vaibhavshn/tap/keymonk
 Get the zip from the [latest release](https://github.com/vaibhavshn/keymonk/releases/latest), unpack it
 and drag Keymonk into Applications.
 
-### First launch
-
-Apple hasn't notarized Keymonk, so macOS blocks its first launch. Open it once, then choose
-**Open Anyway** in System Settings, Privacy & Security.
-
 ## Usage
 
 1. Open Keymonk and choose **New shortcut**, or pick one from **Ideas**.
