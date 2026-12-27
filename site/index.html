@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keymonk</title>
+<meta name="description" content="Keyboard shortcuts for opening apps and getting things done on a Mac. Free and open source.">
+<meta property="og:title" content="Keymonk">
+<meta property="og:description" content="Keyboard shortcuts for opening apps and getting things done on a Mac.">
+<meta property="og:image" content="https://vaibhavshn.github.io/keymonk/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>try{const t=localStorage.getItem("look");if(t)document.documentElement.dataset.theme=t}catch{}</script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></symbol>
+<symbol id="i-coffee" viewBox="0 0 24 24"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></symbol>
+<symbol id="i-monitor-off" viewBox="0 0 24 24"><path d="M12 17v4"/><path d="M17 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 1.184-1.826"/><path d="m2 2 20 20"/><path d="M8 21h8"/><path d="M8.656 3H20a2 2 0 0 1 2 2v10a2 2 0 0 1-.293 1.042"/></symbol>
+<symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 4.702a.7.7 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.7.7 0 0 0 11 19.298z"/><path d="m16.5 14.5 5-5"/><path d="m16.5 9.5 5 5"/></symbol>
+<symbol id="i-layout-grid" viewBox="0 0 24 24"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+<symbol id="i-workflow" viewBox="0 0 24 24"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></symbol>
+<symbol id="i-clipboard" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol>
+<symbol id="i-app-window" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/></symbol>
+<symbol id="i-square-plus" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
+<symbol id="i-copy-plus" viewBox="0 0 24 24"><line x1="15" x2="15" y1="12" y2="18"/><line x1="12" x2="18" y1="15" y2="15"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+<symbol id="i-git-pull-request" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/></symbol>
+<symbol id="i-cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+<symbol id="i-alt" viewBox="0 0 24 24"><path d="M3 3h6l6 18h6M14 3h7"/></symbol>
+<symbol id="i-ctrl" viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></symbol>
+<symbol id="i-shift" viewBox="0 0 24 24"><path d="M9 18v-6H5l7-7 7 7h-4v6z"/></symbol>
+</svg>
+
+<a class="skip" href="#install">Skip to install</a>
+
+<header class="top">
+  <a class="name" href="#top">Keymonk</a>
+  <nav>
+    <a href="https://github.com/vaibhavshn/keymonk">GitHub</a>
+    <a class="btn small" href="#install">Install</a>
+  </nav>
+</header>
+
+<main id="top">
+<section class="hero">
+  <div class="stage">
+    <div class="orb" aria-hidden="true"></div>
+    <div class="say">
+      <h1>Your Mac, on your own keys</h1>
+      <p>Keymonk opens apps, switches settings and runs commands from shortcuts you choose. This page has a few. Press them, or click.</p>
+      <ul class="tries">
+        <li><button data-do="night"><span class="combo" data-k="ctrl alt d">⌃⌥D</span> <span data-word="night">Dark mode</span></button></li>
+        <li><button data-do="terminal"><span class="combo" data-k="ctrl alt t">⌃⌥T</span> Open a terminal</button></li>
+        <li><button data-do="work"><span class="combo" data-k="ctrl alt w">⌃⌥W</span> Open your work browser</button></li>
+        <li><button data-do="leader"><span class="combo" data-k="ctrl alt k">⌃⌥K</span> Leader key</button></li>
+      </ul>
+    </div>
+    <div class="desk" aria-hidden="true">
+      <div class="win term" data-win="terminal"><div class="bar"><i></i><i></i><i></i><b>shop</b></div>
+<pre><span>~/code/shop</span> docker compose up -d
+ <em>✓</em> Container shop-db   Started
+ <em>✓</em> Container shop-web  Started
+<span>~/code/shop</span> <u></u></pre></div>
+      <div class="win web" data-win="work"><div class="bar"><i></i><i></i><i></i><b class="tab">Pull requests</b><b class="who">Work</b></div>
+        <div class="rows"><p>Keep the cart when you sign in</p><p>Faster product search</p><p>Fix the total on small screens</p></div></div>
+      <svg class="stack" viewBox="246 226 532 584">
+        <ellipse class="shade" cx="512" cy="800" rx="262" ry="14"/>
+        <g id="stackkeys"><g transform="translate(512 800) rotate(0)"><g class="stone" data-mod="cmd">
+<linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C4554"/><stop offset="1" stop-color="#262D39"/></linearGradient>
+<path d="M-177.92 0.00Q-250.00 0.00 -236.64 -70.83L-226.51 -124.50Q-210.00 -212.00 -120.96 -212.00L120.96 -212.00Q210.00 -212.00 226.51 -124.50L236.64 -70.83Q250.00 0.00 177.92 0.00Z" fill="url(#c1)"/><path d="M-147.02 -135.68Q-189.00 -135.68 -177.40 -176.02L-181.07 -163.26Q-170.10 -201.40 -130.41 -201.40L130.41 -201.40Q170.10 -201.40 181.07 -163.26L177.40 -176.02Q189.00 -135.68 147.02 -135.68Z" fill="#55617A"/><g transform="translate(-46.0 -116.32) scale(3.8333333333333335 3.526666666666667)" fill="none" stroke="#C9D2E2" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></g></g></g><g transform="translate(528 592) rotate(-4)"><g class="stone" data-mod="alt">
+<linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBFCFE"/><stop offset="1" stop-color="#D3DBE8"/></linearGradient>
+<path d="M-131.44 0.00Q-194.00 0.00 -183.59 -61.69L-175.82 -107.80Q-162.96 -184.00 -85.68 -184.00L85.68 -184.00Q162.96 -184.00 175.82 -107.80L183.59 -61.69Q194.00 0.00 131.44 0.00Z" fill="url(#c2)"/><path d="M-110.23 -117.76Q-146.66 -117.76 -137.59 -153.04L-140.58 -141.44Q-132.00 -174.80 -97.55 -174.80L97.55 -174.80Q132.00 -174.80 140.58 -141.44L137.59 -153.04Q146.66 -117.76 110.23 -117.76Z" fill="#FFFFFF"/><g transform="translate(-39.0 -99.88) scale(3.25 2.99)" fill="none" stroke="#3C4554" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h6l6 18h6M14 3h7"/></g></g></g><g transform="translate(498 404) rotate(6)"><g class="stone" data-mod="ctrl">
+<linearGradient id="c3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3470D6"/><stop offset="1" stop-color="#1E52A8"/></linearGradient>
+<path d="M-82.96 0.00Q-136.00 0.00 -128.67 -52.53L-123.29 -91.11Q-114.24 -156.00 -48.72 -156.00L48.72 -156.00Q114.24 -156.00 123.29 -91.11L128.67 -52.53Q136.00 0.00 82.96 0.00Z" fill="url(#c3)"/><path d="M-71.93 -99.84Q-102.82 -99.84 -96.39 -130.05L-98.61 -119.64Q-92.53 -148.20 -63.33 -148.20L63.33 -148.20Q92.53 -148.20 98.61 -119.64L96.39 -130.05Q102.82 -99.84 71.93 -99.84Z" fill="#5B94EE"/><g transform="translate(-38.0 -86.96000000000001) scale(3.1666666666666665 2.913333333333333)" fill="none" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></g></g></g></g>
+      </svg>
+    </div>
+  </div>
+  <div class="deck"><div class="keyboard" id="keyboard"></div></div>
+  <p class="sr" role="status" id="status"></p>
+</section>
+
+<section class="again">
+  <div class="shelf">
+    <button class="cap3 blue" data-press="ctrl" tabindex="-1" aria-hidden="true"><svg><use href="#i-ctrl"/></svg></button>
+    <button class="cap3" data-press="alt" tabindex="-1" aria-hidden="true"><svg><use href="#i-alt"/></svg></button>
+    <button class="cap3 go" data-press="c" id="again" aria-pressed="false" aria-label="Press Control Option C">C</button>
+  </div>
+  <div class="tell">
+    <h2>Press once to open it. Press again to put it away.</h2>
+    <p>The same keys bring an app forward and hide it. Give your editor a key and it's there when you need it, already in the right project.</p>
+  </div>
+  <div class="win code" id="editor" aria-hidden="true"><div class="bar"><i></i><i></i><i></i><b>shop</b></div>
+    <div class="split"><div class="files"><p>src</p><p class="in">cart.ts</p><p class="in on">checkout.ts</p><p class="in">search.ts</p><p>tests</p><p>package.json</p></div>
+<pre><s>// Totals are kept in cents.</s>
+<q>export function</q> total(cart: Cart) {
+  <q>return</q> cart.items
+    .map(i =&gt; i.price * i.count)
+    .reduce((a, b) =&gt; a + b, 0)
+}
+
+<q>export function</q> label(cents: number) {
+  <q>return</q> `$${(cents / 100).toFixed(2)}`
+}</pre></div></div>
+</section>
+
+<section class="who2">
+  <div class="tell">
+    <h2>The right browser profile, every time</h2>
+    <p>Work links open in your work profile and your own stay in yours. Pick the profile by name for a new window or a link, in Chrome, Brave, Edge, Vivaldi and Firefox.</p>
+    <div class="flip" role="group" aria-label="Choose a profile">
+      <button class="cap3 go" data-who="work" aria-pressed="true"><span>W</span><small>Work</small></button>
+      <button class="cap3 go" data-who="own" aria-pressed="false"><span>P</span><small>Personal</small></button>
+    </div>
+  </div>
+  <div class="pair" data-front="work" aria-hidden="true">
+    <div class="win web own"><div class="bar"><i></i><i></i><i></i><b class="tab">Weekend trip</b><b class="who">Personal</b></div>
+      <div class="map"><svg viewBox="0 0 520 280" preserveAspectRatio="xMidYMid slice"><rect width="520" height="280" class="land"/><path class="sea" d="M0 170C70 130 120 190 190 168S300 96 372 118 470 70 520 88V280H0Z"/><path class="road" d="M40 40C120 70 170 30 240 66S330 60 480 24"/><circle cx="240" cy="66" r="9" class="pin"/></svg></div></div>
+    <div class="win web work"><div class="bar"><i></i><i></i><i></i><b class="tab">Pull requests</b><b class="who">Work</b></div>
+      <div class="rows"><p>Keep the cart when you sign in</p><p>Faster product search</p><p>Fix the total on small screens</p><p>Update the address form</p></div></div>
+  </div>
+</section>
+
+<section class="lead">
+  <div class="tell">
+    <h2>Or remember one shortcut, then a letter</h2>
+    <p>Press Control Option K and let go. The panel shows what each letter does, so you learn words and not key positions: T for terminal, D for dark.</p>
+  </div>
+  <div class="panelwrap"><div class="panel" id="inline"></div></div>
+</section>
+
+<section class="pad">
+  <div class="padbox">
+    <div class="padkeys" id="padkeys" role="group" aria-label="What a shortcut can do"></div>
+    <button class="knob" id="knob" aria-label="Volume up and down"><i></i></button>
+    <div class="screen" aria-live="polite"><strong id="padname"></strong><span id="padabout"></span><code id="padcode"></code></div>
+  </div>
+  <div class="tell">
+    <h2>Anything you do twice a day can have a key</h2>
+    <p>Apps are only the start. Press the pad to see the rest.</p>
+  </div>
+</section>
+
+<section class="clash">
+  <div class="tell">
+    <h2>It tells you when a key is taken</h2>
+    <p>Before you save a shortcut, Keymonk checks it against macOS, the shortcuts most apps share, and your own.</p>
+  </div>
+  <div class="try">
+    <button class="record" id="record"><span id="reccaps"></span></button>
+    <p id="recsays" role="status"></p>
+    <div class="samples" id="samples"></div>
+  </div>
+</section>
+
+<section class="file">
+  <div class="tell">
+    <h2>Everything in one plain file</h2>
+    <p>Switch something in the window and the file changes. Edit the file and the window follows. Keep it with your dotfiles and a new Mac feels like yours in a minute.</p>
+  </div>
+  <div class="twin">
+    <div class="win app"><div class="bar"><i></i><i></i><i></i><b>All shortcuts</b></div><div class="rows2" id="rows"></div></div>
+    <div class="win toml"><div class="bar"><i></i><i></i><i></i><b>shortcuts.toml</b></div><pre id="toml" tabindex="0" aria-label="The shortcuts file"></pre></div>
+  </div>
+</section>
+
+<section class="hear">
+  <div class="tell">
+    <h2>It never sees what you type</h2>
+    <p>macOS wakes Keymonk only for the shortcuts you made. Type here, then press Control Option D, and watch what gets through.</p>
+  </div>
+  <div class="ears">
+    <label for="typed">You type</label>
+    <label for="typed" class="right">Keymonk hears</label>
+    <textarea id="typed" rows="4" placeholder="Anything at all" spellcheck="false" autocomplete="off"></textarea>
+    <div class="heard" id="heard" role="log" aria-label="What Keymonk hears"><p>Nothing yet</p></div>
+  </div>
+  <ul class="plain">
+    <li><b>Nothing to grant.</b> Shortcuts work in every app without a permission.</li>
+    <li><b>One question per app.</b> macOS asks once when a shortcut controls another app, like opening a tab.</li>
+    <li><b>Online only for updates.</b> One look at GitHub a day, and you can turn it off.</li>
+  </ul>
+</section>
+
+<section class="install" id="install">
+  <div class="get">
+    <h2>Put it on your Mac</h2>
+    <div class="cmd"><code id="brew">brew install --cask vaibhavshn/tap/keymonk</code><button class="cap3 return" id="copy"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>Copy</span></button></div>
+    <p>Or <a href="https://github.com/vaibhavshn/keymonk/releases/latest">download the app</a>. For Apple silicon Macs with macOS 15 or newer. Free, and open source under the MIT license.</p>
+  </div>
+  <svg class="stack" viewBox="246 226 532 584" aria-hidden="true"><use href="#stackkeys"/></svg>
+  <footer>
+    <a href="https://github.com/vaibhavshn/keymonk">Source on GitHub</a>
+    <a href="https://github.com/vaibhavshn/keymonk/blob/main/docs/shortcuts-file.md">The shortcuts file</a>
+    <a href="https://github.com/vaibhavshn/keymonk/blob/main/docs/how-it-works.md">How it works</a>
+    <a href="https://github.com/vaibhavshn/keymonk/issues">Report a problem</a>
+  </footer>
+</section>
+</main>
+
+<div class="over" id="over" hidden><div class="panel" id="leader" role="dialog" aria-modal="true" aria-label="Leader keys" tabindex="-1"></div></div>
+<script src="script.js"></script>
+</body>
+</html>

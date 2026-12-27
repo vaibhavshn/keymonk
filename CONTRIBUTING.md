@@ -62,6 +62,11 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 
 [How Keymonk works](docs/how-it-works.md) has the reasons behind the main choices.
 
+## The site
+
+`site/` is plain HTML, CSS and JavaScript with nothing to build. Open `site/index.html` in a browser to work
+on it. `.github/workflows/site.yml` publishes it from `main`.
+
 ## Branches and releases
 
 Work happens on `dev`, and pull requests go there. A push to `main` with a new version runs
