@@ -9,5 +9,7 @@
     { "pattern": "vaibhavshinde.com/keymonk", "zone_name": "vaibhavshinde.com" },
     { "pattern": "vaibhavshinde.com/keymonk/*", "zone_name": "vaibhavshinde.com" }
   ],
-  "assets": { "directory": ".", "base_path": "/keymonk" }
+  "assets": { "directory": ".", "base_path": "/keymonk" },
+  // Cloudflare builds a preview of every branch, and needs this block for it, even empty.
+  "previews": {}
 }
