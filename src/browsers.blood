@@ -68,7 +68,9 @@ priv fn read_chromium(text: str) -> Vec<Profile> fails { std.json.Bad } {
     let .Some(cache) = prof.opt_field("info_cache")? else { return out }
     while cache.next_field()? is .Some(f) {
         let key = f.key_str()?
-        let name = f.value.str_or("name", "")?
+        // One odd entry mustn't hide the others.
+        let said: Option<str> = try f.value.str_or("name", "")
+        let name = said ?? ""
         if key_ok(key) { out.push(Profile { key: key.clone(), name: if name.trim().is_empty() { key.clone() } else { name.trim() } }) }
     }
     out
@@ -89,11 +91,25 @@ pub fn firefox_list(text: str) -> Vec<Profile> {
     out
 }
 
-pub fn read(id: str, home: str) -> Vec<Profile> needs { std.sys.Fs } {
+/// What came of looking for a browser's profiles.
+pub struct Listing {
+    pub profiles: Vec<Profile> = []
+    /// The list is there and macOS won't let Keymonk read it. From macOS 27 on, each app needs the person's
+    /// OK for that, under Files & Folders in System Settings, and macOS doesn't ask by itself.
+    pub blocked: bool = false
+}
+
+pub fn read(id: str, home: str) -> Listing needs { std.sys.Fs } {
     let rel = list_file(id)
-    if rel.is_empty() { return [] }
-    let text = std.sys.Fs.read_text("$home/$rel") ?? ""
-    if family(id) == Family.Firefox { firefox_list(text) } else { chromium_list(text) }
+    if rel.is_empty() { return Listing {} }
+    let path = "$home/$rel"
+    let got: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(path)
+    let text = match move got {
+        .Ok(data) => std.text.from_utf8_lossy(data[0..data.len()]),
+        // Not there means the browser was never opened. Anything else is a list Keymonk may not see.
+        .Err(e) => return Listing { blocked: !(e.kind is .NotFound) && !(e.kind is .NotDir) },
+    }
+    Listing { profiles: if family(id) == Family.Firefox { firefox_list(text) } else { chromium_list(text) } }
 }
 
 /// Arguments for /usr/bin/open that open a window (when `url` is "") or a link in a browser,

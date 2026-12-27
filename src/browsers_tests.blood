@@ -26,3 +26,30 @@ test "a profile opens in the browser that's already running" {
     assert open_args("org.mozilla.firefox", "Work", "https://a.b") == ["-n", "-b", "org.mozilla.firefox", "--args", "-P", "Work", "--new-tab", "https://a.b"]
     assert !key_ok("-P") && !key_ok("a/b") && !key_ok("") && !key_ok("a\nb") && key_ok("Profile 12")
 }
+
+test "one odd entry doesn't hide the other profiles" {
+    let p = chromium_list("{\"profile\":{\"info_cache\":{\"Default\":{\"name\":7},\"Profile 1\":{\"name\":\"Work\"},\"Profile 2\":{}}}}")
+    assert p.len() == 3
+    assert p[0].name == "Default" && p[1].name == "Profile 2" && p[2].name == "Work"
+}
+
+test "a list macOS keeps from Keymonk isn't taken for no list" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("keymonk")?
+        let home = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let id = "com.google.Chrome"
+        // A browser that was never opened.
+        let none = read(id, home)
+        assert !none.blocked && none.profiles.is_empty()
+        let at = "$home/Library/Application Support/Google/Chrome"
+        let _ = try std.sys.Fs.make_dir_all(at)
+        // Something is there and can't be read as a file, whoever runs this test.
+        let _ = try std.sys.Fs.make_dir_all("$at/Local State")
+        assert read(id, home).blocked
+        let _ = try std.sys.Fs.remove_tree("$at/Local State")
+        let _ = try std.sys.Fs.write("$at/Local State", std.bytes.of_str("{\"profile\":{\"info_cache\":{\"Default\":{\"name\":\"Me\"}}}}"))
+        let good = read(id, home)
+        assert !good.blocked && good.profiles.len() == 1 && good.profiles[0].name == "Me"
+    }
+}

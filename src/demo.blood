@@ -146,6 +146,14 @@ pub fn demo(view: str) -> App {
         "quiet" | "quietset" => { update(mut a, Msg.New); if name == "quietset" { a.names = ["Do Not Disturb"] }; a.names_read = true; update(mut a, Msg.PickKind { kind: .DoNotDisturb }) }
         "paste" | "pastelines" => { update(mut a, Msg.New); a.may_press = name == "pastelines"; update(mut a, Msg.PickKind { kind: .PasteText }); a.draft.action.value = if name == "paste" { "hello@example.com" } else { "Hi,\n\nThanks for the report. Could you share:\n\n1. the version you're on\n2. the steps that lead to it\n\nBest" } }
         "script" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .RunScript }); a.draft.action.value = "~/scripts/tidy-downloads.py" }
+        "blocked" | "blockedfox" => {
+            update(mut a, Msg.New)
+            update(mut a, Msg.PickBrowserProfile)
+            a.draft.action.app = if name == "blocked" { "Google Chrome" } else { "Firefox" }
+            a.draft.action.app_id = if name == "blocked" { "com.google.Chrome" } else { "org.mozilla.firefox" }
+            a.pick = .Profile
+            a.profiles_blocked = true
+        }
         "kinds" => { update(mut a, Msg.New); a.pick = .Action }
         "browser" => { if chrome { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.draft.action.kind = .OpenApp; a.draft.action.profile = ""; a.draft.action.profile_name = ""; a.draft.name = "" } }
         "command" => { update(mut a, Msg.Edit { uid: a.items[5].uid }) }

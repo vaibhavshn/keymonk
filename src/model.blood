@@ -16,7 +16,7 @@ pub enum Pick { Nothing, Action, App, Profile, Named }
 pub enum Rec { Off, Keys, Letter, Press, Leader, Pause }
 
 @derive(Copy, Eq)
-pub enum Pane { Automation, KeyPresses, Keyboard, Login }
+pub enum Pane { Automation, KeyPresses, Files, Keyboard, Login }
 
 @derive(Copy, Eq)
 pub enum State { On, Off, Review, Refused, NoKeys }
@@ -72,6 +72,8 @@ pub enum Msg {
     PickNoApp
     PickProfile { index: u64 }
     PickNoProfile
+    /// A profile typed by hand, for when the browser's list can't be read.
+    PickTypedProfile
     PickBrowserProfile
     /// One of the person's Apple Shortcuts.
     PickNamed { index: u64 }
@@ -169,6 +171,8 @@ pub struct App {
     pub apps: Vec<AppEntry> = []
     pub apps_read: bool = false
     pub profiles: Vec<keymonk.browsers.Profile> = []
+    /// macOS won't let Keymonk read the browser's own list of them.
+    pub profiles_blocked: bool = false
     /// Choosing a browser profile: the app list shows only browsers that have them, and the profiles come next.
     pub for_profile: bool = false
     /// The person's Apple Shortcuts, by name.
@@ -413,6 +417,7 @@ pub fn update(mut a: App, msg: Msg) {
             a.draft.action.app_id = a.apps[index].id.clone()
             a.pick = .Nothing
             a.profiles.clear()
+            a.profiles_blocked = false
             if a.for_profile { open_pick(mut a, Pick.Profile); return }
             if a.draft.action.takes_profile() { a.todo.push(Do.ReadProfiles) }
             after_pick(mut a)
@@ -423,6 +428,15 @@ pub fn update(mut a: App, msg: Msg) {
             a.draft.action.profile = a.profiles[index].key.clone()
             a.draft.action.profile_name = a.profiles[index].name.clone()
             // Browsers open a profile as a window of its own.
+            if a.draft.action.could_take_profile() { a.draft.action.kind = .NewWindow }
+            a.pick = .Nothing
+            after_pick(mut a)
+        }
+        .PickTypedProfile => {
+            let key = a.pick_query.trim()
+            if !keymonk.browsers.key_ok(key) { return }
+            a.draft.action.profile = key.clone()
+            a.draft.action.profile_name = key
             if a.draft.action.could_take_profile() { a.draft.action.kind = .NewWindow }
             a.pick = .Nothing
             after_pick(mut a)

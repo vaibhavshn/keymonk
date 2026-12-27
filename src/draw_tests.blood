@@ -212,5 +212,5 @@ test "the list groups by what a shortcut works on, and its rows go where they sh
 }
 
 test "draws chains, snippets, scripts and Apple Shortcuts" {
-    for v in ["chain", "chain-light", "step", "steptaken", "chainreview", "named", "namednone", "nonames", "quiet", "quietset", "paste", "pastelines", "pastelines-light", "script"] { draws(v) }
+    for v in ["chain", "chain-light", "step", "steptaken", "chainreview", "named", "namednone", "nonames", "quiet", "quietset", "paste", "pastelines", "pastelines-light", "script", "blocked", "blocked-light", "blockedfox"] { draws(v) }
 }

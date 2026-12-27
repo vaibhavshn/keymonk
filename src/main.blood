@@ -407,6 +407,8 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
         refresh_state(mut a)
         // Back from the Shortcuts app, perhaps with a new one.
         if a.page == Page.Edit && (a.pick == Pick.Named || (a.pick == Pick.Nothing && a.draft.action.kind.wants_shortcut())) { a.todo.push(Do.ReadNames) }
+        // Back from System Settings, perhaps with the browser's profiles allowed.
+        if a.page == Page.Edit && a.pick == Pick.Profile { a.todo.push(Do.ReadProfiles) }
         a.dirty = true
     }
     if k == ui.engine.EV_BLUR { desk.focused = false; a.dirty = true }
@@ -467,6 +469,7 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                     let url = match pane {
                         .Automation => "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
                         .KeyPresses => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                        .Files => "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders",
                         .Keyboard => "x-apple.systempreferences:com.apple.preference.keyboard?Shortcuts",
                         .Login => "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
                     }
@@ -487,7 +490,7 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                 .ChooseFolder => if choose(true, a) is .Some(p) { a.draft.action.folder = short_path(p, a.home) },
                 .ReadApps => { if !a.apps_read { a.apps = find_apps(a.home); a.apps_read = true; add_used(mut a) } }
                 .ReadNames => desk.names.ask(SHORTCUTS, a.now),
-                .ReadProfiles => a.profiles = keymonk.browsers.read(a.draft.action.app_id, a.home),
+                .ReadProfiles => { let l = keymonk.browsers.read(a.draft.action.app_id, a.home); a.profiles = l.profiles.clone(); a.profiles_blocked = l.blocked }
                 .TakeClipboard => desk.take = true,
                 .Blur => desk.blur = true,
                 .Focus { id } => desk.focus = id,

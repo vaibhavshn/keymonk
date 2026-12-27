@@ -363,7 +363,24 @@ priv fn profile_list(a: App, t: Theme, mut v: ui.View<Msg>) {
                 v.row("t", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v => txf(mut v, "n", p.name, c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0) }
             }
         }
-        if a.profiles.is_empty() { v.col("no", ui.Box { w: .Fill, pad: ui.Insets { left: 10.0, top: 12.0 } }) { mut v => para(mut v, "t", "${a.draft.action.app} hasn't listed any profiles on this Mac. Make one in the browser and it shows up here.", c(t.dim), FONT, ui.FACE_REGULAR, std.num.min(460.0, w - 20.0)) } }
+        if a.profiles_blocked { blocked_profiles(a, t, mut v, std.num.min(480.0, w - 20.0)) }
+        else if a.profiles.is_empty() { v.col("no", ui.Box { w: .Fill, pad: ui.Insets { left: 10.0, top: 12.0 } }) { mut v => para(mut v, "t", "${a.draft.action.app} hasn't listed any profiles on this Mac. Make one in the browser and it shows up here.", c(t.dim), FONT, ui.FACE_REGULAR, std.num.min(460.0, w - 20.0)) } }
+    }
+}
+
+/// macOS won't show Keymonk the browser's profiles: how to allow it, and how to do without.
+priv fn blocked_profiles(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
+    let app = a.draft.action.app.clone()
+    let fox = keymonk.browsers.family(a.draft.action.app_id) == keymonk.browsers.Family.Firefox
+    v.col("blocked", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 8.0, top: 12.0 } }) { mut v =>
+        note(t, mut v, "why", "lock", "macOS doesn't let Keymonk see your profiles in $app. In System Settings, under Files & Folders, turn on $app for Keymonk, then come back.", t.warn, w)
+        v.row("b", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0, bottom: 12.0 } }) { mut v => button(t, mut v, "o", "Open settings", "", Look.Main, Msg.OpenPane { pane: .Files }) }
+        heading(t, mut v, "h", if fox { "Or type the profile's name" } else { "Or type the profile's folder" })
+        v.row("r", ui.Box { w: px(w), gap: 8.0, align: .Center }) { mut v =>
+            text_field(t, mut v, "typed", if fox { "Work" } else { "Profile 1" }, a.pick_query, .Fill, false, { move x => Msg.PickQuery { text: x } })
+            button(t, mut v, "use", "Use it", "", Look.Plain, Msg.PickTypedProfile)
+        }
+        para(mut v, "how", if fox { "Firefox lists the names on its about:profiles page." } else { "Open chrome://version in that profile. The folder is the last part of Profile Path, such as Default or Profile 1." }, c(t.faint), 11.5, ui.FACE_REGULAR, w)
     }
 }
 

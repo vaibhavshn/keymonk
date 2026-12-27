@@ -19,6 +19,9 @@ the app expects it.
 - **A new tab in a chosen profile** isn't possible, because Chrome refuses its new tab page on the command
   line. Use a new window, or a link, which opens as a tab.
 - **Safari profiles** have no known way to be opened from outside Safari.
+- **The names of your profiles** are read from the browser's own list, and nothing else of the browser's is.
+  macOS 27 blocks that until you allow it: System Settings, Privacy & Security, Files & Folders, Keymonk. It
+  doesn't ask by itself, so Keymonk says when it happens. You can also type the profile yourself.
 - **Firefox's newer profile switcher** keeps its profiles elsewhere. Keymonk lists the ones on Firefox's
   `about:profiles` page.
 

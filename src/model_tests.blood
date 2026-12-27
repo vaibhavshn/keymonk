@@ -336,3 +336,16 @@ test "Apple Shortcuts are chosen from a list" {
     update(mut a, Msg.PickKind { kind: .DoNotDisturb })
     assert a.draft.action.value == "Do not disturb"
 }
+
+test "a profile can be typed when macOS hides the browser's list" {
+    let a = demo("blocked")
+    update(mut a, Msg.PickTypedProfile)
+    assert a.pick == Pick.Profile && a.draft.action.profile.is_empty()
+    update(mut a, Msg.PickQuery { text: "../x" })
+    update(mut a, Msg.PickTypedProfile)
+    assert a.pick == Pick.Profile
+    update(mut a, Msg.PickQuery { text: " Profile 1 " })
+    update(mut a, Msg.PickTypedProfile)
+    assert a.pick == Pick.Nothing && a.draft.action.kind == keymonk.actions.Kind.NewWindow && a.draft.action.profile == "Profile 1"
+    assert a.draft.title() == "New Profile 1 window in Google Chrome"
+}
