@@ -10,7 +10,7 @@ pub const DOWNLOADS: str = "https://github.com/vaibhavshn/keymonk/releases/downl
 /// The public half of the key that signs releases, in hex. The private half stays on the maintainer's own
 /// Mac, so getting into the GitHub account isn't enough to send people an update. While this is empty
 /// Keymonk says when a new version is out, but doesn't download it. `tools/sign-release.sh` fills it in.
-pub const RELEASE_KEY: str = ""
+pub const RELEASE_KEY: str = "bd48d11495d236dbb934b89dadbb75c0d1614049d05320e8d6c81d0b564f3107"
 pub const APP_ID: str = "app.keymonk.Keymonk"
 pub const DAY: u64 = 86_400_000_000_000u64
 
