@@ -1,0 +1,8 @@
+// The site on Cloudflare Workers: the files in this folder, with no code of its own.
+// .assetsignore lists the ones that aren't part of the site.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "keymonk",
+  "compatibility_date": "2026-12-27",
+  "assets": { "directory": "." }
+}
