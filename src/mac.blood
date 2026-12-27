@@ -141,6 +141,7 @@ pub extern service Objc {
     @target(os = "macos") @objc("popUpMenuPositioningItem:atLocation:inView:") fn pop_up(menu: Obj, item: Option<Obj>, move at: Spot, view: Option<Obj>) -> bool
     @target(os = "macos") @objc("isMiniaturized") fn in_dock(window: Obj) -> bool
     @target(os = "macos") @objc("deminiaturize:") fn out_of_dock(window: Obj, sender: Option<Obj>)
+    @target(os = "macos") @objc("setHasShadow:") fn set_shadow(w: Obj, on: bool)
     @target(os = "macos") @objc("orderFrontRegardless") fn to_front(window: Obj)
     @target(os = "macos") @objc("makeKeyWindow") fn take_keys(window: Obj)
     @target(os = "macos") @objc("activate") fn activate(app: Obj)
@@ -501,6 +502,16 @@ pub fn show_running(b: Bar, list: Vec<Entry>) needs { Objc } {
 /// Dims the icon while shortcuts are paused.
 pub fn show_paused(b: Bar, paused: bool) needs { Objc } {
     if std.os.target() is .MacOs { if b.button is .Some(o) { Objc.set_dimmed(o, paused) } }
+}
+
+/// Leaves the shadow of the window called `window` to whoever draws it, and with it the bright line
+/// macOS adds along the edge.
+pub fn no_shadow(window: str) needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        if window_called(window) is .Some(w) { Objc.set_shadow(w, false) }
+    }
 }
 
 /// Brings the window called `window` in front of every other app's. macOS can be slow to let an app

@@ -476,6 +476,11 @@ priv fn choice(t: Theme, mut v: ui.View<Msg>, key: str, names: Vec<str>, now: st
 pub const SHEET_W: f32 = 540.0
 pub const SHEET_TOP: f32 = 44.0
 pub const SHEET_ROW: f32 = 32.0
+/// The clear space around the panel, where its shadow is drawn.
+pub const SHEET_AIR: f32 = 64.0
+
+/// How big the panel's window is, shadow included.
+pub fn sheet_window(a: App) -> (f32, f32) { (SHEET_W + SHEET_AIR * 2.0, sheet_height(a) + SHEET_AIR * 2.0) }
 
 /// How tall the panel should be for what it shows.
 pub fn sheet_height(a: App) -> f32 {
@@ -485,10 +490,28 @@ pub fn sheet_height(a: App) -> f32 {
     SHEET_TOP + std.num.max(1.0, std.num.min(lines, 10u64).to_f32()) * SHEET_ROW + 13.0
 }
 
+/// The panel draws its own edge and shadow. macOS adds a bright line around the inside of a window
+/// that it gives a shadow, and with a border of ours beside it the edge looked like polished metal.
+/// So there is one quiet line here that follows the corners exactly. It's a solid colour, because
+/// see-through white is mixed as light and comes out three times as bright as its number says.
 pub fn draw_sheet(a: App, mut v: ui.View<Msg>) {
     let t = theme(a)
+    v.col("air", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SHEET_AIR, top: SHEET_AIR, right: SHEET_AIR, bottom: SHEET_AIR } }) { mut v =>
+        // The shadow is no part of the panel, so a click there closes it like any other click outside.
+        v.on_click(Msg.CloseSheet)
+        // The shadow falls from a square just inside the panel's corners. From a rounded shape it shows a
+        // faint seam where the curve ends, and this soft it looks the same.
+        let far = v.style(ui.Style { bg: .Some(c(if t.dark { 0x232323u32 } else { 0xFFFFFFu32 })), shadow_blur: 46.0, shadow_dy: 16.0, shadow_alpha: if t.dark { 0.42 } else { 0.24 } })
+        v.stack("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("under", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v => v.rect("far", ui.Box { w: .Fill, h: .Fill, style: far }) }
+            sheet_panel(a, t, mut v)
+        }
+    }
+}
+
+priv fn sheet_panel(a: App, t: Theme, mut v: ui.View<Msg>) {
     let bg = if t.dark { 0x232323u32 } else { 0xFFFFFFu32 }
-    let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 14.0, squircle: true, border_w: 1.0, border: .Some(if t.dark { ca(0xFFFFFFu32, 0.07) } else { ca(0x000000u32, 0.12) }), clip_children: true, font: font(FONT, ui.FACE_REGULAR), color: .Some(c(t.text)) })
+    let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 16.0, squircle: true, border_w: 1.0, border: .Some(c(if t.dark { 0x3A3A3Au32 } else { 0xE2E2E2u32 })), clip_children: true, font: font(FONT, ui.FACE_REGULAR), color: .Some(c(t.text)) })
     v.col(if t.dark { "dark" } else { "light" }, ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
         v.row("top", ui.Box { w: .Fill, h: px(SHEET_TOP), align: .Center, gap: 9.0, pad: ui.Insets { left: 14.0, right: 12.0 } }) { mut v =>
             if a.sheet.search {
@@ -568,7 +591,7 @@ priv fn sheet_search(a: App, t: Theme, mut v: ui.View<Msg>, rows: Vec<u64>) {
 /// The small message over other apps: what a shortcut did, or why it couldn't.
 pub fn draw_hud(a: App, mut v: ui.View<Msg>) {
     v.row("hud", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        let st = v.style(ui.Style { bg: .Some(ca(0x262626u32, 0.97)), radius: 12.0, border_w: 1.0, border: .Some(ca(0xFFFFFFu32, 0.10)) })
+        let st = v.style(ui.Style { bg: .Some(ca(0x262626u32, 0.97)), radius: 12.0, border_w: 1.0, border: .Some(c(0x3D3D3Du32)) })
         let lines = wrap(mut v, a.toast, font(FONT, ui.FACE_MEDIUM), HUD_W - 74.0, 3)
         v.row("b", ui.Box { w: .Hug, align: .Center, gap: 10.0, style: st, pad: ui.Insets { left: 15.0, right: 17.0, top: 10.0, bottom: 10.0 } }) { mut v =>
             icon(mut v, "i", if a.toast_bad { "triangle-alert" } else { "circle-check" }, 17.0, c(if a.toast_bad { 0xDDB062u32 } else { 0x7DBE92u32 }))

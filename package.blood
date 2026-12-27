@@ -46,7 +46,7 @@ Package {
             // Clicks on the menu bar icon, its menu, and coming to the front.
             "timestamp", "NSEvent", "pressedMouseButtons", "mouseLocation", "NSProcessInfo", "processInfo", "systemUptime",
             "window", "frame", "popUpMenuPositioningItem:atLocation:inView:", "isMiniaturized", "deminiaturize:",
-            "orderFrontRegardless", "makeKeyWindow", "activate",
+            "orderFrontRegardless", "makeKeyWindow", "activate", "setHasShadow:",
         ]
         macos: Link { frameworks: ["AppKit", "Foundation", "Carbon", "ApplicationServices", "ServiceManagement"] }
     }

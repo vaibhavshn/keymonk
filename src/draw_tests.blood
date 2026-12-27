@@ -116,7 +116,7 @@ test "five hundred shortcuts draw" {
     let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw)
     a.sheet = Sheet { open: true, search: true, at: 400 }
     scene.close()
-    let s2 = ui.Scene.open<Msg>(2048u64, SHEET_W, sheet_height(a))
+    let s2 = ui.Scene.open<Msg>(2048u64, SHEET_W + SHEET_AIR * 2.0, sheet_height(a) + SHEET_AIR * 2.0)
     let _ = s2.step_with(a, mut host, ui.OutlineText {}, draw_sheet)
     s2.close()
 }

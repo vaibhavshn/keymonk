@@ -137,7 +137,7 @@ pub fn screenshot(path: str, view: str, w0: f32, h0: f32) -> u8 needs { ui.Windo
     let a = demo(view)
     let sheet = view.starts_with("sheet")
     let hud = view.starts_with("hud") || view.starts_with("badhud")
-    let (w, h) = if sheet { (SHEET_W, sheet_height(a)) } else if hud { (HUD_W, HUD_H) } else { (w0, h0) }
+    let (w, h) = if sheet { sheet_window(a) } else if hud { (HUD_W, HUD_H) } else { (w0, h0) }
     a.mock_buttons = !(std.os.target() is .MacOs)
     a.w = w
     a.h = h

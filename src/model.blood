@@ -101,6 +101,7 @@ pub enum Msg {
     ShowSheet
     CloseToast
     Sheet { uid: u32 }
+    CloseSheet
 }
 
 pub struct Sheet {
@@ -479,6 +480,7 @@ pub fn update(mut a: App, msg: Msg) {
         .ShowSheet => a.todo.push(Do.ShowSheet),
         .CloseToast => a.toast = "",
         .Sheet { uid } => run_from_sheet(mut a, uid),
+        .CloseSheet => a.todo.push(Do.HideSheet),
     }
 }
 

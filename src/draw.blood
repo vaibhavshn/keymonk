@@ -168,7 +168,7 @@ priv fn toast(a: App, t: Theme, mut v: ui.View<Msg>) {
     let w = std.num.min(460.0, main_w(a) - 32.0)
     v.col("toast", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: side_w(a), bottom: 18.0 } }) { mut v =>
         let bg = if t.dark { 0x353535u32 } else { 0x262626u32 }
-        let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(ca(0xFFFFFFu32, 0.08)), overlay: true })
+        let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(c(0x3D3D3Du32)), overlay: true })
         v.row("b", ui.Box { w: .Hug, max_w: w, align: .Center, gap: 9.0, style: st, pad: ui.Insets { left: 13.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v =>
             icon(mut v, "i", if a.toast_bad { "triangle-alert" } else { "circle-check" }, 16.0, c(if a.toast_bad { 0xDDB062u32 } else { 0x7DBE92u32 }))
             let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - (if a.gone.is_some() { 140.0 } else { 80.0 }), 3)
