@@ -16,6 +16,7 @@ pause = "none"
 appearance = "system"   # or "light", "dark"
 menu_bar = true
 updates = true
+windows = true          # the keys that move windows; off unless you say so
 terminal = "Ghostty"     # where running commands open; leave it out for Terminal
 
 [[shortcut]]
@@ -33,6 +34,11 @@ keys = "f6"
 do = "run-command"
 value = "docker compose up -d"
 folder = "~/code/shop"
+
+[[window]]
+place = "left-half"
+keys = "ctrl+alt+h"
+after_leader = "h"
 ```
 
 ## What a shortcut can have
@@ -57,6 +63,22 @@ folder = "~/code/shop"
 | Files and links | `open-file`, `open-link` |
 | Mac controls | `dark-mode`, `keep-awake`, `sleep-display`, `lock-screen`, `do-not-disturb`, `screen-saver`, `mute`, `volume-up`, `volume-down`, `mission-control`, `screenshot` |
 | Commands and text | `run-command`, `run-script`, `run-shortcut`, `copy-text`, `paste-text`, `press-keys`, `chain` |
+
+## Window keys
+
+`windows = true` switches on the keys on the Windows page. Each place has usual keys, and a `[[window]]` entry
+changes one: `place`, then `keys`, `after_leader` or both. `keys = "none"` leaves a place without keys.
+
+| Places | Usual keys |
+|---|---|
+| `left-half`, `right-half`, `top-half`, `bottom-half` | `ctrl+alt` and the arrow |
+| `top-left`, `top-right`, `bottom-left`, `bottom-right` | `ctrl+alt+shift` and `u`, `i`, `j`, `k` |
+| `left-third`, `middle-third`, `right-third`, `left-two-thirds`, `right-two-thirds` | `ctrl+alt+shift` and `1` to `5` |
+| `fill`, `centre` | `ctrl+alt+return`, `ctrl+alt+shift+return` |
+| `restore` | `ctrl+alt+delete` |
+| `next-display` | `ctrl+alt+cmd+right` |
+
+## More about some actions
 
 `do-not-disturb` runs the Apple Shortcut named in `value`, because macOS lets no other app switch it.
 

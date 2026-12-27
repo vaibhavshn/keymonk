@@ -25,6 +25,21 @@ the app expects it.
 - **Firefox's newer profile switcher** keeps its profiles elsewhere. Keymonk lists the ones on Firefox's
   `about:profiles` page.
 
+## Windows
+
+Keymonk moves the window in front through macOS's accessibility calls, so the Windows page asks for the
+Accessibility permission when you switch it on. It asks a window for its place and size and sets them, and
+reads nothing else.
+
+- **The free part of the screen** is what's left beside the menu bar and the Dock. Halves meet exactly and thirds
+  leave no gap.
+- **A window with a smallest size**, or one that can't be resized, stays against the edge you chose and inside the
+  screen.
+- **Restore last size** goes back to how the window was before Keymonk moved it. Keymonk remembers that until it
+  quits.
+- **Full screen windows** have to leave full screen first, and macOS has no way to send a window to another Space.
+- **Your own shortcuts win.** If one already uses a window key, that window key does nothing, and the page says so.
+
 ## Commands
 
 A command runs with your login shell, in a process group of its own. What it prints goes to a file in

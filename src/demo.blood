@@ -146,6 +146,18 @@ pub fn demo(view: str) -> App {
         }
         "quiet" | "quietset" => { update(mut a, Msg.New); if name == "quietset" { a.names = ["Do Not Disturb"] }; a.names_read = true; update(mut a, Msg.PickKind { kind: .DoNotDisturb }) }
         "paste" | "pastelines" => { update(mut a, Msg.New); a.may_press = name == "pastelines"; update(mut a, Msg.PickKind { kind: .PasteText }); a.draft.action.value = if name == "paste" { "hello@example.com" } else { "Hi,\n\nThanks for the report. Could you share:\n\n1. the version you're on\n2. the steps that lead to it\n\nBest" } }
+        "windows" | "windowsoff" | "windowsask" | "windowsclash" | "windowssheet" => {
+            a.page = .Windows
+            a.set.windows = name != "windowsoff"
+            a.may_move = name != "windowsask"
+            if name == "windowsclash" {
+                a.set.moves[0].leader = "h"
+                a.set.moves[1].leader = "l"
+                a.set.moves[2].keys = a.items[0].keys
+                a.rec = .Move { uid: a.set.moves[4].uid }
+                a.rec_mods = 12u8
+            }
+        }
         "scriptreview" => {
             a.page = .Review
             a.items[3].action = keymonk.actions.Action { kind: .RunScript, value: "~/scripts/tidy-downloads.sh" }

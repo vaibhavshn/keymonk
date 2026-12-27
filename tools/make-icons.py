@@ -20,6 +20,8 @@ KINDS = [
     "volume-2",
     "volume-1",
     "layout-grid",
+    "columns-2",
+    "undo-2",
     "camera",
     "terminal",
     "workflow",

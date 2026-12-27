@@ -29,6 +29,8 @@ pub enum Kind {
     RunScript
     /// Several other actions, one after the other.
     Chain
+    /// Puts the window in front somewhere. These have a page of their own, so nothing offers it elsewhere.
+    MoveWindow
 }
 
 pub fn all() -> Vec<Kind> {
@@ -48,7 +50,7 @@ pub fn Kind.id(k: Kind) -> str {
         .DisplaySleep => "sleep-display", .ScreenSaver => "screen-saver", .Mute => "mute", .VolumeUp => "volume-up",
         .VolumeDown => "volume-down", .MissionControl => "mission-control", .Screenshot => "screenshot",
         .RunCommand => "run-command", .RunShortcut => "run-shortcut", .CopyText => "copy-text", .PressKeys => "press-keys",
-        .LockScreen => "lock-screen", .DoNotDisturb => "do-not-disturb", .PasteText => "paste-text", .RunScript => "run-script", .Chain => "chain",
+        .LockScreen => "lock-screen", .DoNotDisturb => "do-not-disturb", .PasteText => "paste-text", .RunScript => "run-script", .Chain => "chain", .MoveWindow => "move-window",
     }
 }
 
@@ -65,7 +67,7 @@ pub fn Kind.title(k: Kind) -> str {
         .Mute => "Mute or unmute", .VolumeUp => "Volume up", .VolumeDown => "Volume down", .MissionControl => "Mission Control",
         .Screenshot => "Screenshot tools", .RunCommand => "Run a command", .RunShortcut => "Run an Apple Shortcut",
         .CopyText => "Copy saved text", .PressKeys => "Press keys in an app",
-        .LockScreen => "Lock the screen", .DoNotDisturb => "Toggle Do Not Disturb", .PasteText => "Paste a snippet", .RunScript => "Run a script", .Chain => "Do several things",
+        .LockScreen => "Lock the screen", .DoNotDisturb => "Toggle Do Not Disturb", .PasteText => "Paste a snippet", .RunScript => "Run a script", .Chain => "Do several things", .MoveWindow => "Move a window",
     }
 }
 
@@ -96,6 +98,7 @@ pub fn Kind.about(k: Kind) -> str {
         .PasteText => "Types it into the app you're in.",
         .RunScript => "AppleScript, shell, Python and others.",
         .Chain => "One shortcut, several steps in order.",
+        .MoveWindow => "Moves the window in front.",
     }
 }
 
@@ -141,7 +144,7 @@ pub fn Kind.icon(k: Kind) -> str {
         .ScreenSaver => "sparkles", .Mute => "volume-x", .VolumeUp => "volume-2", .VolumeDown => "volume-1",
         .MissionControl => "layout-grid", .Screenshot => "camera", .RunCommand => "terminal", .RunShortcut => "workflow",
         .CopyText => "clipboard", .PressKeys => "keyboard",
-        .LockScreen => "lock", .DoNotDisturb => "bell-off", .PasteText => "clipboard-paste", .RunScript => "scroll-text", .Chain => "layers",
+        .LockScreen => "lock", .DoNotDisturb => "bell-off", .PasteText => "clipboard-paste", .RunScript => "scroll-text", .Chain => "layers", .MoveWindow => "columns-2",
     }
 }
 
@@ -215,6 +218,7 @@ pub enum Step {
     Run { program: str, args: Vec<str>, folder: str, label: str, controls: str }
     CopyText { text: str }
     PasteText { text: str }
+    MoveWindow { place: str }
     /// Only for a chain, whose steps are planned one at a time.
     Several
     Awake
@@ -402,6 +406,7 @@ pub fn Action.plan(a: Action, home: str, shell: str) -> Step {
             else { Step.Run { program: "/bin/zsh", args: ["-lc", SCRIPT_RUNNER, "keymonk", p], folder: at, label, controls: "" } }
         }
         .Chain => Step.Several,
+        .MoveWindow => Step.MoveWindow { place: a.value.clone() },
     }
 }
 
@@ -478,6 +483,7 @@ pub fn Action.default_name(a: Action) -> str {
         .PressKeys => match keymonk.keys.parse(a.value) { .Some(c) => "Press ${c.words()} in $app", .None => "Press keys in $app" },
         .PasteText => if a.value.trim().is_empty() { "Paste a snippet" } else { "Paste \"${first_line(a.value)}\"" },
         .RunScript => if a.value.trim().is_empty() { "Run a script" } else { "Run ${last_part(a.value)}" },
+        .MoveWindow => match keymonk.windows.from_id(a.value) { .Some(p) => p.title(), .None => a.kind.title() },
         .Chain => match a.steps.len() { 0 => "Do several things", 1 => a.steps[0].default_name(), 2 => "${a.steps[0].default_name()}, then ${lower_first(a.steps[1].default_name())}", n => "${a.steps[0].default_name()} and ${n - 1} more" },
         _ => a.kind.title(),
     }

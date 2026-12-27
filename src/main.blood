@@ -13,7 +13,7 @@ pub fn main() -> u8 {
         ui.desktop.Host.Live,
         keymonk.Live,
         keymonk.mac.Carbon,
-        keymonk.mac.Press,
+        keymonk.mac.Press, keymonk.mac.Access,
         keymonk.mac.Objc,
         keymonk.mac.Callbacks,
     } {
@@ -73,12 +73,14 @@ pub struct Desk {
     pub bad: Vec<u32> = []
     pub paste: Paste = Paste {}
     pub take: bool = false
+    /// Where windows were before Keymonk moved them.
+    pub was: Vec<keymonk.mac.Was> = []
     pub names: Names
     /// The number for the next thing that runs.
     pub next_run: u32 = 1u32
 }
 
-pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Objc, keymonk.mac.Callbacks } {
+pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Access, keymonk.mac.Objc, keymonk.mac.Callbacks } {
     let shot = ""
     let view = "list"
     let size: (f32, f32) = (900.0, 620.0)
@@ -354,17 +356,19 @@ priv fn set_look(mut a: App, desk: Desk, mut sh: ui.Window, mut sheet: ui.Window
     if desk.glass is .Some(g) { g.over(theme(a).main) }
 }
 
-priv fn refresh_state(mut a: App) needs { keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn refresh_state(mut a: App) needs { keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let l = keymonk.mac.login()
     let p = keymonk.mac.may_press()
-    if l != a.login || p != a.may_press { a.dirty = true }
+    let m = keymonk.mac.may_move()
+    if l != a.login || p != a.may_press || m != a.may_move { a.dirty = true }
+    a.may_move = m
     a.login = l
     a.may_press = p
 }
 
 // ---- events ----
 
-priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { ui.WindowHost, keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { ui.WindowHost, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let k = e.kind
     if k == ui.engine.EV_QUIT {
         // The red button only closes the window; Quit, in either menu, ends Keymonk.
@@ -449,7 +453,7 @@ priv fn sheet_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, sheet: u
 
 // ---- what the pages asked for ----
 
-priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, ui.desktop.Host, keymonk.mac.Carbon, keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, ui.desktop.Host, keymonk.mac.Carbon, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let rounds: u64 = 0
     while !a.todo.is_empty() && rounds < 8 {
         rounds += 1
@@ -481,6 +485,7 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                     else if !keymonk.mac.set_login(on) { a.say("macOS didn't change this. Look under Login Items in System Settings.", true) }
                     refresh_state(mut a)
                 }
+                .AskMove => { keymonk.mac.ask_to_move(); refresh_state(mut a) }
                 .AskPress => { keymonk.mac.ask_to_press(); refresh_state(mut a) }
                 .Icon => keymonk.mac.show_icon(desk.bar, a.set.menu_bar),
                 .Look => desk.look = true,
@@ -552,14 +557,14 @@ priv fn open_with(mut a: App, mut desk: Desk, args: Vec<str>, label: str) needs 
 }
 
 /// Does what a shortcut says.
-priv fn perform(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn perform(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let why = do_it(mut a, mut desk, act, name, false)
     if !why.is_empty() { a.say(why, true) }
 }
 
 /// Does one thing. Answers why it couldn't, or "". As part of a chain, `opens` and `stays awake` only go
 /// one way: a step called "Open Zed" mustn't hide Zed because it happened to be in front.
-priv fn do_it(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str, in_chain: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn do_it(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str, in_chain: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let step = act.plan(a.home, std.sys.Env.var("SHELL") ?? "")
     if act.needs() == keymonk.actions.Needs.KeyPresses && !(step is .Fail { .. }) && !keymonk.mac.may_press() { a.page = .Permissions; a.pick = .Nothing; desk.show_window = true; return "$name needs permission to press keys." }
     match step {
@@ -578,6 +583,10 @@ priv fn do_it(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str
             desk.paste.add(Snippet { text: text.clone(), into, app }, a.now)
             ""
         }
+        .MoveWindow { place } => {
+            if !keymonk.mac.may_move() { a.may_move = false; a.page = .Windows; a.pick = .Nothing; desk.show_window = true; return "Moving windows needs a macOS permission." }
+            match keymonk.windows.from_id(place) { .Some(p) => keymonk.mac.move_front(p, mut desk.was), .None => "" }
+        }
         .Several => {
             if desk.chain.on { return "\"${desk.chain.name}\" is still running its steps. You can stop it under Running." }
             desk.chain = Chain { on: true, id: desk.next_run, started: a.now, name: name.clone(), steps: act.steps.clone(), since: a.now }
@@ -593,7 +602,7 @@ priv fn do_it(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str
 }
 
 /// Starts a chain's next step once the last one is through.
-priv fn next_step(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn next_step(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     if !desk.chain.on { desk.bad.clear(); return }
     let tag = desk.chain.tag
     let busy = false
@@ -629,7 +638,7 @@ priv fn next_step(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
 }
 
 /// Puts a snippet on the clipboard, presses Command V, and puts back what was there.
-priv fn paste_when_ready(mut a: App, mut desk: Desk, sh: ui.Window) needs { keymonk.mac.Objc, keymonk.mac.Press, ui.WindowHost } {
+priv fn paste_when_ready(mut a: App, mut desk: Desk, sh: ui.Window) needs { keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access, ui.WindowHost } {
     if !desk.paste.on { return }
     if !desk.paste.pressed {
         if desk.paste.called_off { put_back(mut desk, sh); return }
@@ -809,7 +818,7 @@ priv fn watch_awake(mut a: App, desk: Desk) {
 }
 
 /// Presses the keys once the app has been in front for a moment.
-priv fn press_when_ready(mut a: App, mut desk: Desk) needs { keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn press_when_ready(mut a: App, mut desk: Desk) needs { keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     if !desk.waiting.on { return }
     if a.now - desk.waiting.since > 6_000_000_000u64 { desk.waiting.on = false; desk.chain.stuck = desk.chain.on; a.say("${desk.waiting.name} didn't open in time, so no keys were pressed.", true); return }
     // Checked again right before pressing, so the keys can't land in another app.

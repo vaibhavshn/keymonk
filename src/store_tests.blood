@@ -121,6 +121,32 @@ test "a step that isn't waited for stays that way, and only where it means somet
     } else { assert false }
 }
 
+test "window keys are written only where they differ" {
+    let set = Settings.fresh()
+    assert !write(set, []).contains("windows =") && !write(set, []).contains("[[window]]")
+    set.windows = true
+    assert write(set, []).contains("windows = true") && !write(set, []).contains("[[window]]")
+    set.moves[0].keys = keymonk.keys.parse("ctrl+alt+h")
+    set.moves[1].keys = .None
+    set.moves[2].leader = "t"
+    let text = write(set, [Shortcut { action: keymonk.actions.Action { kind: .Mute } }])
+    assert text.split("[[window]]").len() == 4
+    if parse(text) is .Ok { file } {
+        let m = file.settings.moves
+        assert file.problems.is_empty() && file.settings.windows && file.items.len() == 1
+        assert m[0].keys == set.moves[0].keys && m[1].keys.is_none() && m[2].leader == "t" && m[2].keys == set.moves[2].keys
+        assert m[3].keys == keymonk.keys.parse("ctrl+alt+down") && m[3].uid == set.moves[3].uid
+        assert write(file.settings, file.items) == text
+    } else { assert false }
+    // Written by hand: only a letter, and a place that doesn't exist.
+    if parse("[[window]]\nplace = \"fill\"\nafter_leader = \"m\"\n[[window]]\nplace = \"nowhere\"\n") is .Ok { file } {
+        assert file.problems.len() == 1 && file.problems[0].contains("nowhere") && !file.settings.windows
+        for s in file.settings.moves { if s.action.value == "fill" { assert s.leader == "m" && s.keys == keymonk.keys.parse("ctrl+alt+return") } }
+    } else { assert false }
+    // It has a page of its own, so it isn't an action for the list.
+    if parse("[[shortcut]]\ndo = \"move-window\"\nvalue = \"fill\"\n") is .Ok { file } { assert file.items.is_empty() && file.problems.len() == 1 } else { assert false }
+}
+
 test "a chain with a step nobody knows isn't half done" {
     let ok = false
     if parse("[[shortcut]]\ndo = \"chain\"\nkeys = \"f5\"\n\n[[shortcut.step]]\ndo = \"dark-mode\"\n\n[[shortcut.step]]\ndo = \"chain\"\n") is .Ok { file } {

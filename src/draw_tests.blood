@@ -27,7 +27,7 @@ test "draws first launch and every page of it" {
 
 test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "removed", "runlist", "update", "update-light", "toast", "badtoast"] { draws(v) } }
 
-test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
+test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws every page beside the glass sidebar" {
     for v in ["glass", "glass-light", "wide", "wide-light"] { draws(v) }
@@ -167,7 +167,7 @@ test "clicking through the window: new shortcut, search, choose, switch, sidebar
     settle(a, mut scene, mut host)
     scene.input_with(mut a, ui.Input.Key { key: .Escape }, draw, on)
     assert a.page == Page.List
-    click(mut a, mut scene, mut host, 80.0, 193.0)
+    click(mut a, mut scene, mut host, 80.0, 221.0)
     assert a.page == Page.Settings
     // The pause switch at the bottom.
     click(mut a, mut scene, mut host, 165.0, a.h - 32.0)

@@ -46,6 +46,11 @@ Package {
             // The clipboard, kept while a snippet is pasted.
             "NSPasteboard", "generalPasteboard", "changeCount", "clearContents", "pasteboardItems", "writeObjects:",
             "NSPasteboardItem", "types", "dataForType:", "setData:forType:", "setString:forType:", "NSMutableArray", "addObject:",
+            // Moving the window in front, only when that's switched on.
+            "AXIsProcessTrusted", "AXIsProcessTrustedWithOptions", "AXUIElementCreateApplication", "AXUIElementSetMessagingTimeout",
+            "AXUIElementCopyAttributeValue", "AXUIElementSetAttributeValue", "AXValueCreate", "AXValueGetValue", "CFEqual",
+            "processIdentifier", "keyWindow", "setFrame:display:", "NSScreen", "screens", "visibleFrame",
+            "NSNumber", "numberWithBool:", "NSDictionary", "dictionaryWithObject:forKey:",
             // Clicks on the menu bar icon, its menu, and coming to the front.
             "timestamp", "NSEvent", "pressedMouseButtons", "mouseLocation", "NSProcessInfo", "processInfo", "systemUptime",
             "window", "frame", "popUpMenuPositioningItem:atLocation:inView:", "isMiniaturized", "deminiaturize:",

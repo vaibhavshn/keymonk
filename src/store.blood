@@ -30,12 +30,38 @@ pub struct Settings {
     pub updates: bool = true
     /// The terminal that shows a running command, by name. "" is the Mac's own.
     pub terminal: str = ""
+    /// Whether the keys on the Windows page do anything.
+    pub windows: bool = false
+    /// Those keys: a shortcut for each place a window can go.
+    pub moves: Vec<Shortcut> = []
 }
 
 /// Option K. macOS uses it only to type a character, ˚ on a US keyboard.
 pub fn default_leader() -> keymonk.keys.Chord { keymonk.keys.Chord { code: 40u32, mods: keymonk.keys.ALT } }
 
-pub fn Settings.fresh() -> Settings { Settings { leader: .Some(default_leader()) } }
+pub fn Settings.fresh() -> Settings { Settings { leader: .Some(default_leader()), moves: usual_moves() } }
+
+/// The first number for a shortcut that moves windows; the others follow it.
+pub const MOVE_ID: u32 = 10u32
+
+pub fn usual_moves() -> Vec<Shortcut> {
+    let out: Vec<Shortcut> = []
+    for p in keymonk.windows.all() {
+        out.push(Shortcut { uid: MOVE_ID + out.len().to_u32(), keys: keymonk.keys.parse(p.keys()), action: keymonk.actions.Action { kind: .MoveWindow, value: p.id() } })
+    }
+    out
+}
+
+pub fn Shortcut.moves(s: Shortcut) -> bool { s.action.kind == keymonk.actions.Kind.MoveWindow }
+
+/// Whether it still has the keys it came with.
+priv fn is_usual(s: Shortcut) -> bool {
+    let .Some(p) = keymonk.windows.from_id(s.action.value) else { return false }
+    s.leader.is_empty() && s.keys == keymonk.keys.parse(p.keys())
+}
+
+/// Whether any window key was changed.
+pub fn Settings.moves_changed(set: Settings) -> bool { for s in set.moves { if !is_usual(s) { return true } }; false }
 
 pub struct File {
     pub settings: Settings
@@ -79,6 +105,19 @@ pub fn parse(text: str) -> Reading {
         set.menu_bar = t.get_bool("menu_bar") ?? true
         set.updates = t.get_bool("updates") ?? true
         set.terminal = text_of(t, "terminal")
+        set.windows = t.get_bool("windows") ?? false
+    }
+    if root.get_array("window") is .Some(list) {
+        for t in list {
+            let place = text_of(t, "place")
+            let at: Option<u64> = .None
+            for i in 0..set.moves.len() { if set.moves[i].action.value == place { at = .Some(i) } }
+            let .Some(i) = at else { problems.push("Windows: Keymonk doesn't know the place \"$place\"."); continue }
+            let where = "Windows, ${set.moves[i].title()}"
+            set.moves[i].keys = chord_of(t, "keys", where, set.moves[i].keys, mut problems)
+            set.moves[i].cap = text_of(t, "key_label")
+            set.moves[i].leader = leader_of(t, where, mut problems)
+        }
     }
     let items: Vec<Shortcut> = []
     if root.get_array("shortcut") is .Some(list) {
@@ -92,9 +131,7 @@ pub fn parse(text: str) -> Reading {
                 problems.push(if id.is_empty() { "$where has no action." } else { "$where: Keymonk doesn't know the action \"$id\"." })
                 continue
             }
-            let lead = keymonk.keys.lower(text_of(t, "after_leader").trim().clone())
-            let lead_name = if lead.is_empty() { "" } else { match keymonk.keys.code_of(lead) { .Some(c) => keymonk.keys.name_of(c) ?? "", .None => "" } }
-            if !lead.is_empty() && !leader_ok(lead_name) { problems.push("$where: \"$lead\" can't follow the leader key."); lead_name = "" }
+            let lead_name = leader_of(t, where, mut problems)
             let steps: Vec<keymonk.actions.Action> = []
             if kind == keymonk.actions.Kind.Chain { if t.get_array("step") is .Some(parts) {
                 for p in parts {
@@ -117,6 +154,16 @@ pub fn parse(text: str) -> Reading {
         }
     }
     Reading.Ok { file: File { settings: set, items, problems } }
+}
+
+/// The key after the leader, or "" without one that works.
+priv fn leader_of(t: toml.Value, where: str, mut problems: Vec<str>) -> str {
+    let lead = keymonk.keys.lower(text_of(t, "after_leader").trim().clone())
+    if lead.is_empty() { return "" }
+    let name = match keymonk.keys.code_of(lead) { .Some(c) => keymonk.keys.name_of(c) ?? "", .None => "" }
+    if leader_ok(name) { return name }
+    problems.push("$where: \"$lead\" can't follow the leader key.")
+    ""
 }
 
 /// Single keys that make sense after the leader. Space, Escape and Tab belong to the panel.
@@ -164,6 +211,16 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
     out.push_str(if set.menu_bar { "menu_bar = true\n" } else { "menu_bar = false\n" })
     out.push_str(if set.updates { "updates = true\n" } else { "updates = false\n" })
     if !set.terminal.is_empty() { line(mut out, "terminal", set.terminal) }
+    if set.windows { out.push_str("windows = true\n") }
+    // Only the ones that differ from the usual keys.
+    for s in set.moves {
+        if is_usual(s) { continue }
+        out.push_str("\n[[window]]\n")
+        line(mut out, "place", s.action.value)
+        line(mut out, "keys", match s.keys { .Some(c) => c.text(), .None => "none" })
+        if !s.cap.is_empty() { line(mut out, "key_label", s.cap) }
+        if !s.leader.is_empty() { line(mut out, "after_leader", s.leader) }
+    }
     for s in items {
         out.push_str("\n[[shortcut]]\n")
         if !s.name.trim().is_empty() { line(mut out, "name", s.name.trim()) }
@@ -241,6 +298,9 @@ pub fn clash(c: keymonk.keys.Chord, skip: u32, items: Vec<Shortcut>, set: Settin
     for s in items {
         if s.uid != skip && s.keys == .Some(c) { return .Some(Clash { text: "Already used by \"${s.title()}\".", hard: true }) }
     }
+    if set.windows { for s in set.moves {
+        if s.uid != skip && s.keys == .Some(c) { return .Some(Clash { text: "Already used for \"${s.title()}\" under Windows.", hard: true }) }
+    } }
     if skip != LEADER_ID && set.leader == .Some(c) { return .Some(Clash { text: "Already used as the leader key.", hard: true }) }
     if skip != PAUSE_ID && set.pause == .Some(c) { return .Some(Clash { text: "Already used to pause Keymonk.", hard: true }) }
     for k in system { if k == c { return .Some(Clash { text: "macOS uses ${c.words()} too. Change it there, or pick another.", hard: false }) } }

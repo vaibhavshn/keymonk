@@ -5,7 +5,7 @@ namespace keymonk
 pub const VERSION: str = "0.8.0"
 
 @derive(Copy, Eq)
-pub enum Page { List, Leader, Review, Running, Ideas, Permissions, Settings, Edit }
+pub enum Page { List, Leader, Windows, Review, Running, Ideas, Permissions, Settings, Edit }
 
 /// A script as it is on disk.
 pub struct Script {
@@ -24,7 +24,12 @@ pub enum Pick { Nothing, Action, App, Profile, Named }
 
 /// Which box is waiting for keys.
 @derive(Copy, Eq)
-pub enum Rec { Off, Keys, Letter, Press, Leader, Pause }
+pub enum Rec {
+    Off, Keys, Letter, Press, Leader, Pause
+    /// The keys, or the key after the leader, for one of the window moves.
+    Move { uid: u32 }
+    MoveLetter { uid: u32 }
+}
 
 @derive(Copy, Eq)
 pub enum Pane { Automation, KeyPresses, Files, Keyboard, Login }
@@ -45,6 +50,7 @@ pub enum Do {
     Pane { pane: Pane }
     Login { on: bool }
     AskPress
+    AskMove
     Icon
     Look
     /// `seen` says the person has the whole action in front of them, so nothing in it can surprise them.
@@ -122,6 +128,10 @@ pub enum Msg {
     ShowFile
     OpenPane { pane: Pane }
     AskPress
+    AskMove
+    /// The switch on the Windows page, and its button for the usual keys.
+    Windows
+    UsualMoves
     Updates
     LookForUpdate
     InstallUpdate
@@ -206,6 +216,7 @@ pub struct App {
     pub awake: bool = false
     pub running: Vec<Running> = []
     pub may_press: bool = false
+    pub may_move: bool = false
     pub login: keymonk.mac.Login = .Unavailable
 
     pub toast: str = ""
@@ -248,6 +259,24 @@ pub fn App.load(mut a: App, f: keymonk.store.File) {
 
 pub fn App.find(a: App, uid: u32) -> Option<u64> {
     for i in 0..a.items.len() { if a.items[i].uid == uid { return .Some(i) } }
+    .None
+}
+
+/// Every shortcut that can be pressed: the person's own, and the ones on the Windows page while that's on.
+pub fn App.all(a: App) -> Vec<keymonk.store.Shortcut> {
+    let out = a.items.clone()
+    if a.set.windows { for s in a.set.moves { out.push(s.clone()) } }
+    out
+}
+
+pub fn App.one(a: App, uid: u32) -> Option<keymonk.store.Shortcut> {
+    for s in a.items { if s.uid == uid { return .Some(s.clone()) } }
+    if a.set.windows { for s in a.set.moves { if s.uid == uid { return .Some(s.clone()) } } }
+    .None
+}
+
+pub fn App.move_at(a: App, uid: u32) -> Option<u64> {
+    for i in 0..a.set.moves.len() { if a.set.moves[i].uid == uid { return .Some(i) } }
     .None
 }
 
@@ -314,12 +343,11 @@ pub fn App.shown(a: App) -> Vec<u64> {
 }
 
 /// The shortcuts the leader panel can run: only ones that are on and allowed.
-pub fn App.sheet_rows(a: App) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for i in 0..a.items.len() {
-        let s = a.items[i]
+pub fn App.sheet_rows(a: App) -> Vec<keymonk.store.Shortcut> {
+    let out: Vec<keymonk.store.Shortcut> = []
+    for s in a.all() {
         if !a.live(s) { continue }
-        if a.sheet.search { if matches(a.sheet.query, haystack(s)) { out.push(i) } } else if !s.leader.is_empty() { out.push(i) }
+        if a.sheet.search { if matches(a.sheet.query, haystack(s)) { out.push(s.clone()) } } else if !s.leader.is_empty() { out.push(s.clone()) }
     }
     out
 }
@@ -539,6 +567,8 @@ pub fn update(mut a: App, msg: Msg) {
             .Press => a.draft.action.value = "",
             .Leader => { a.set.leader = .None; save(mut a) }
             .Pause => { a.set.pause = .None; save(mut a) }
+            .Move { uid } => if a.move_at(uid) is .Some(i) { a.set.moves[i].keys = .None; a.set.moves[i].cap = ""; save(mut a) },
+            .MoveLetter { uid } => if a.move_at(uid) is .Some(i) { a.set.moves[i].leader = ""; save(mut a) },
             .Off => {}
         },
         .Name { text } => a.draft.name = text.clone(),
@@ -599,6 +629,14 @@ pub fn update(mut a: App, msg: Msg) {
         .ShowFile => a.todo.push(Do.ShowFile),
         .OpenPane { pane } => { if pane == Pane.Files { a.allowing = true }; a.todo.push(Do.Pane { pane }) }
         .AskPress => a.todo.push(Do.AskPress),
+        .AskMove => a.todo.push(Do.AskMove),
+        .Windows => {
+            stop_recording(mut a)
+            a.set.windows = !a.set.windows
+            save(mut a)
+            if a.set.windows && !a.may_move { a.todo.push(Do.AskMove) }
+        }
+        .UsualMoves => { stop_recording(mut a); a.set.moves = keymonk.store.usual_moves(); save(mut a) }
         .Updates => { a.set.updates = !a.set.updates; save(mut a) }
         .LookForUpdate => a.todo.push(Do.LookForUpdate),
         .InstallUpdate => a.todo.push(Do.InstallUpdate),
@@ -801,7 +839,7 @@ pub fn recorder_event(mut a: App, kind: u32, flags: u32, x: i32, y: i32) -> bool
         let held = if kind == ui.engine.EV_COMMIT { a.rec_mods } else { mods }
         // Option turned the key into a symbol, or the keyboard types another script. Which key it
         // was shows when it's let go.
-        if (held & STRONG) != 0u8 || ((a.rec == Rec.Letter || a.rec == Rec.Press) && key_for_char(typed).is_empty()) { a.rec_up = .Some(held); return true }
+        if (held & STRONG) != 0u8 || ((a.rec.wants_letter() || a.rec == Rec.Press) && key_for_char(typed).is_empty()) { a.rec_up = .Some(held); return true }
         record_char(mut a, typed)
         return true
     }
@@ -827,7 +865,7 @@ pub fn record_key(mut a: App, code: u32, mods: u8, ch: u32) {
     if a.rec == Rec.Off { return }
     a.dirty = true
     if code == 53u32 && mods == 0u8 { stop_recording(mut a); return }
-    if a.rec == Rec.Letter {
+    if a.rec.wants_letter() {
         record_letter(mut a, keymonk.keys.name_of(code) ?? "")
         return
     }
@@ -843,6 +881,15 @@ pub fn record_key(mut a: App, code: u32, mods: u8, ch: u32) {
         caught(mut a)
         return
     }
+    if a.rec is .Move { uid } {
+        let .Some(i) = a.move_at(uid) else { return }
+        if keymonk.store.clash(c, uid, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
+        a.set.moves[i].keys = .Some(c)
+        a.set.moves[i].cap = cap_for(code, ch)
+        caught(mut a)
+        save(mut a)
+        return
+    }
     let id = if a.rec == Rec.Leader { keymonk.store.LEADER_ID } else { keymonk.store.PAUSE_ID }
     if keymonk.store.clash(c, id, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
     if a.rec == Rec.Leader { a.set.leader = .Some(c) } else { a.set.pause = .Some(c) }
@@ -854,7 +901,7 @@ pub fn record_key(mut a: App, code: u32, mods: u8, ch: u32) {
 pub fn record_char(mut a: App, ch: u32) {
     if a.rec == Rec.Off { return }
     a.dirty = true
-    if a.rec == Rec.Letter { record_letter(mut a, key_for_char(ch)); return }
+    if a.rec.wants_letter() { record_letter(mut a, key_for_char(ch)); return }
     if a.rec == Rec.Press {
         let k = key_for_char(ch)
         if !k.is_empty() { a.draft.action.value = k; stop_recording(mut a) }
@@ -865,18 +912,27 @@ pub fn record_char(mut a: App, ch: u32) {
 
 priv fn record_letter(mut a: App, name: str) {
     if !keymonk.store.leader_ok(name) { a.rec_note = "Pick a letter, a number or a function key."; return }
-    if keymonk.store.leader_clash(name, a.draft.uid, a.items) is .Some(c) { a.rec_note = c.text; return }
+    let uid = if a.rec is .MoveLetter { uid: u } { u } else { a.draft.uid }
+    if keymonk.store.leader_clash(name, uid, a.all()) is .Some(c) { a.rec_note = c.text; return }
+    if a.rec is .MoveLetter { uid: _ } {
+        if a.move_at(uid) is .Some(i) { a.set.moves[i].leader = name.clone() }
+        stop_recording(mut a)
+        save(mut a)
+        return
+    }
     a.draft.leader = name.clone()
     stop_recording(mut a)
 }
 
+pub fn Rec.wants_letter(r: Rec) -> bool { match r { .Letter | .MoveLetter { .. } => true, _ => false } }
+
 // ---- the leader panel ----
 
 priv fn run_from_sheet(mut a: App, uid: u32) {
-    let .Some(i) = a.find(uid) else { return }
-    if !a.live(a.items[i]) { return }
+    let .Some(s) = a.one(uid) else { return }
+    if !a.live(s) { return }
     a.todo.push(Do.HideSheet)
-    a.todo.push(Do.Run { seen: false, action: a.items[i].action.clone(), name: a.items[i].title() })
+    a.todo.push(Do.Run { seen: false, action: s.action.clone(), name: s.title() })
 }
 
 pub fn open_sheet(mut a: App, search: bool) {
@@ -892,7 +948,7 @@ pub fn sheet_key(mut a: App, code: i32, mods: u8) {
     let n = a.sheet_rows().len()
     match code {
         27i32 => { if a.sheet.search && !a.sheet.query.is_empty() { a.sheet.query = ""; a.sheet.at = 0 } else { a.todo.push(Do.HideSheet) } }
-        13i32 => { let rows = a.sheet_rows(); if a.sheet.search && a.sheet.at < rows.len() { run_from_sheet(mut a, a.items[rows[a.sheet.at]].uid) } }
+        13i32 => { let rows = a.sheet_rows(); if a.sheet.search && a.sheet.at < rows.len() { run_from_sheet(mut a, rows[a.sheet.at].uid) } }
         0xF701i32 => if a.sheet.search && a.sheet.at + 1 < n { a.sheet.at += 1 },
         0xF700i32 => if a.sheet.search && a.sheet.at > 0 { a.sheet.at -= 1 },
         127i32 => {
@@ -923,7 +979,7 @@ pub fn sheet_char(mut a: App, ch: u32) {
 }
 
 priv fn sheet_letter(mut a: App, name: str) {
-    for i in a.sheet_rows() { if a.items[i].leader == name { run_from_sheet(mut a, a.items[i].uid); return } }
+    for s in a.sheet_rows() { if s.leader == name { run_from_sheet(mut a, s.uid); return } }
     let shown = match keymonk.keys.code_of(name) { .Some(c) => keymonk.keys.cap_of(c), .None => name.clone() }
     a.sheet.note = "Nothing is on $shown yet."
 }
@@ -940,9 +996,9 @@ pub fn fired(mut a: App, id: u32) {
     if id == keymonk.store.PAUSE_ID { update(mut a, Msg.Pause); return }
     if a.paused { return }
     if id == keymonk.store.LEADER_ID { a.todo.push(if a.sheet.open { Do.HideSheet } else { Do.ShowSheet }); return }
-    let .Some(i) = a.find(id) else { return }
-    if !a.live(a.items[i]) { return }
-    a.todo.push(Do.Run { seen: false, action: a.items[i].action.clone(), name: a.items[i].title() })
+    let .Some(s) = a.one(id) else { return }
+    if !a.live(s) { return }
+    a.todo.push(Do.Run { seen: false, action: s.action.clone(), name: s.title() })
 }
 
 // ---- ideas ----
@@ -997,7 +1053,7 @@ pub fn import_text(mut a: App, text: str) {
         a.next_uid += 1u32
         s.on = false
         if s.keys is .Some(c) { if keymonk.store.clash(c, s.uid, a.items, a.set, a.system) is .Some(k) { if k.hard { s.keys = .None } } }
-        if keymonk.store.leader_clash(s.leader, s.uid, a.items).is_some() { s.leader = "" }
+        if keymonk.store.leader_clash(s.leader, s.uid, a.all()).is_some() { s.leader = "" }
         a.items.push(s)
         n += 1
     }
@@ -1014,7 +1070,7 @@ pub fn wanted(a: App, mut refused: Vec<u32>) -> Vec<(u32, keymonk.keys.Chord)> {
     if a.set.pause is .Some(c) { out.push((keymonk.store.PAUSE_ID, c)) }
     if a.paused { return out }
     if a.set.leader is .Some(c) { if used(out, c) { refused.push(keymonk.store.LEADER_ID) } else { out.push((keymonk.store.LEADER_ID, c)) } }
-    for s in a.items {
+    for s in a.all() {
         let .Some(c) = s.keys else { continue }
         if !a.live(s) || !c.problem().is_empty() { continue }
         if used(out, c) { refused.push(s.uid) } else { out.push((s.uid, c)) }

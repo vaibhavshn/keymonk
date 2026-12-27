@@ -261,6 +261,7 @@ priv fn path_of(a: App, id: str) -> str { for e in a.apps { if e.id == id { retu
 /// The app's real icon on a Mac, or the action's tile when there is none to show.
 priv fn face(a: App, mut v: ui.View<Msg>, key: str, act: keymonk.actions.Action, size: f32, off: bool) {
     let t = theme(a)
+    if keymonk.windows.from_id(act.value) is .Some(x) { if act.kind == keymonk.actions.Kind.MoveWindow { place_face(t, mut v, key, x, size, off); return } }
     let p = if act.app_id.is_empty() || !(std.os.target() is .MacOs) { "" } else { path_of(a, act.app_id) }
     if p.is_empty() { tile(t, mut v, key, act.kind, size, off); return }
     let st = v.style(ui.Style { opacity: if off { 0.45 } else { 1.0 } })

@@ -1,0 +1,82 @@
+namespace keymonk.windows
+
+priv fn f(x: f64, y: f64, w: f64, h: f64) -> Frame { Frame { x, y, w, h } }
+
+/// A laptop with a menu bar and a Dock below, and a bigger display to its right, set a little higher.
+const LAPTOP: Frame = Frame { x: 0.0, y: 38.0, w: 1511.0, h: 875.0 }
+const DESK: Frame = Frame { x: 1512.0, y: -200.0, w: 2560.0, h: 1415.0 }
+
+test "halves, quarters and thirds fill the screen without gaps or overlaps" {
+    let now = f(100.0, 100.0, 800.0, 600.0)
+    for room in [LAPTOP, DESK, f(-1080.0, 25.0, 1080.0, 1895.0)] {
+        let l = target(.LeftHalf, room, now)
+        let r = target(.RightHalf, room, now)
+        assert l.x == room.x && l.x + l.w == r.x && r.x + r.w == room.x + room.w && l.h == room.h && l.y == room.y
+        let t = target(.TopHalf, room, now)
+        let b = target(.BottomHalf, room, now)
+        assert t.y == room.y && t.y + t.h == b.y && b.y + b.h == room.y + room.h && t.w == room.w
+        let q = target(.BottomRight, room, now)
+        assert q.x == r.x && q.y == b.y && q.w == r.w && q.h == b.h
+        let a = target(.LeftThird, room, now)
+        let m = target(.MiddleThird, room, now)
+        let z = target(.RightThird, room, now)
+        assert a.x + a.w == m.x && m.x + m.w == z.x && z.x + z.w == room.x + room.w
+        assert target(.LeftTwoThirds, room, now).w == a.w + m.w && target(.RightTwoThirds, room, now).x == m.x
+        assert target(.Fill, room, now) == room
+    }
+    assert target(.LeftHalf, LAPTOP, now) == f(0.0, 38.0, 756.0, 875.0)
+}
+
+test "a screen that ends on half a point is never overrun" {
+    let room = f(0.0, 30.5, 1024.0, 678.0)
+    let all_of_it = target(.Fill, room, room)
+    assert all_of_it == f(0.0, 31.0, 1024.0, 677.0)
+    let low = target(.BottomHalf, room, room)
+    assert low.y + low.h == 708.0 && low.y == target(.TopHalf, room, room).y + target(.TopHalf, room, room).h
+}
+
+test "centring keeps the size, unless the window is bigger than the screen" {
+    assert target(.Centre, LAPTOP, f(3.0, 40.0, 800.0, 600.0)) == f(356.0, 176.0, 800.0, 600.0)
+    assert target(.Centre, LAPTOP, f(3.0, 40.0, 3000.0, 600.0)) == f(0.0, 176.0, 1511.0, 600.0)
+}
+
+test "a window that won't take its size stays at its edge and on the screen" {
+    let want = target(.RightHalf, LAPTOP, LAPTOP)
+    // Too wide for a half: it keeps the right edge.
+    assert settle(.RightHalf, want, f(want.x, want.y, 900.0, 875.0), LAPTOP) == f(611.0, 38.0, 900.0, 875.0)
+    assert settle(.LeftHalf, target(.LeftHalf, LAPTOP, LAPTOP), f(0.0, 38.0, 900.0, 875.0), LAPTOP).x == 0.0
+    let low = target(.BottomRight, LAPTOP, LAPTOP)
+    let got = settle(.BottomRight, low, f(low.x, low.y, 700.0, 500.0), LAPTOP)
+    assert got.x + got.w == 1511.0 && got.y + got.h == 913.0
+    let mid = target(.MiddleThird, LAPTOP, LAPTOP)
+    assert (settle(.MiddleThird, mid, f(mid.x, mid.y, 700.0, 875.0), LAPTOP).x - 405.5).abs() < 1.0
+    // Bigger than the whole screen: the title bar has to stay in reach.
+    assert settle(.RightHalf, want, f(want.x, want.y, 1800.0, 1000.0), LAPTOP) == f(0.0, 38.0, 1800.0, 1000.0)
+}
+
+test "the next display gets the same share" {
+    let half = target(.LeftHalf, LAPTOP, LAPTOP)
+    let there = carry(half, LAPTOP, DESK)
+    assert there.x == 1512.0 && there.y == -200.0 && (there.w - 1280.0).abs() <= 1.0 && there.h == 1415.0
+    assert carry(there, DESK, LAPTOP).like(half)
+    assert carry(DESK, DESK, LAPTOP) == LAPTOP
+}
+
+test "a window belongs to the display with most of it" {
+    let both: Vec<Frame> = [LAPTOP, DESK]
+    assert on_which(f(1300.0, 100.0, 400.0, 300.0), both) == 0
+    assert on_which(f(1400.0, 100.0, 400.0, 300.0), both) == 1
+    assert on_which(f(5000.0, 100.0, 400.0, 300.0), both) == 1 && on_which(f(-900.0, 100.0, 400.0, 300.0), both) == 0
+}
+
+test "every place has a name of its own and keys that work" {
+    let seen: Vec<str> = []
+    for p in all() {
+        assert !seen.contains(p.id()) && !seen.contains(p.keys())
+        seen.push(p.id())
+        seen.push(p.keys())
+        assert from_id(p.id()) == .Some(p) && !p.title().is_empty()
+        if keymonk.keys.parse(p.keys()) is .Some(c) { assert c.problem().is_empty() && c.text() == p.keys() } else { assert false }
+    }
+    assert all().len() == 17 && from_id("left").is_none()
+}

@@ -57,6 +57,39 @@ pub extern service Press {
     fn free(ev: u64) = "CFRelease"
 }
 
+/// A size in points, as Core Graphics has it.
+@derive(Copy)
+@repr(C) pub struct Extent { pub w: f64, pub h: f64 }
+
+/// macOS's accessibility calls. Used only to move and resize the window in front, and only once the
+/// person has switched that on.
+pub extern service Access {
+    @target(os = "macos")
+    fn trusted() -> bool = "AXIsProcessTrusted"
+    @target(os = "macos")
+    fn ask(options: Obj) -> bool = "AXIsProcessTrustedWithOptions"
+    @target(os = "macos")
+    fn app(pid: i32) -> u64 = "AXUIElementCreateApplication"
+    @target(os = "macos")
+    fn patience(element: u64, seconds: f32) -> i32 = "AXUIElementSetMessagingTimeout"
+    @target(os = "macos")
+    fn get(element: u64, name: Obj, mut out: u64) -> i32 = "AXUIElementCopyAttributeValue"
+    @target(os = "macos")
+    fn set(element: u64, name: Obj, value: u64) -> i32 = "AXUIElementSetAttributeValue"
+    @target(os = "macos")
+    fn spot(kind: u32, at: Spot) -> u64 = "AXValueCreate"
+    @target(os = "macos")
+    fn extent(kind: u32, size: Extent) -> u64 = "AXValueCreate"
+    @target(os = "macos")
+    fn read_spot(value: u64, kind: u32, mut out: Spot) -> bool = "AXValueGetValue"
+    @target(os = "macos")
+    fn read_extent(value: u64, kind: u32, mut out: Extent) -> bool = "AXValueGetValue"
+    @target(os = "macos")
+    fn same(a: u64, b: u64) -> bool = "CFEqual"
+    @target(os = "macos")
+    fn free(o: u64) = "CFRelease"
+}
+
 pub extern service Objc {
     @target(os = "macos")
     fn pool_push() -> Pool = "objc_autoreleasePoolPush"
@@ -212,6 +245,16 @@ pub extern service Objc {
     @target(os = "macos") @objc("superview") fn above(view: Obj) -> Option<Obj>
     @target(os = "macos") @objc("convertRect:toView:") fn area_in(view: Obj, move area: Area, other: Option<Obj>) -> Area
 
+    @target(os = "macos") @objc("processIdentifier") fn pid(app: Obj) -> i32
+    @target(os = "macos") @objc("keyWindow") fn key_window(app: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setFrame:display:") fn set_window_frame(window: Obj, move area: Area, show: bool)
+    @target(os = "macos") @objc_class("NSScreen") fn screen_class() -> Obj
+    @target(os = "macos") @objc("screens") fn screens(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("visibleFrame") fn free_area(screen: Obj) -> Area
+    @target(os = "macos") @objc_class("NSNumber") fn number_class() -> Obj
+    @target(os = "macos") @objc("numberWithBool:") fn truth(cls: Obj, on: bool) -> Option<Obj>
+    @target(os = "macos") @objc_class("NSDictionary") fn dictionary_class() -> Obj
+    @target(os = "macos") @objc("dictionaryWithObject:forKey:") fn pair(cls: Obj, value: Obj, key: Obj) -> Option<Obj>
     @target(os = "macos") @objc_class("NSPasteboard") fn board_class() -> Obj
     @target(os = "macos") @objc("generalPasteboard") fn board(cls: Obj) -> Option<Obj>
     @target(os = "macos") @objc("changeCount") fn changes(board: Obj) -> i64
@@ -943,4 +986,208 @@ priv fn window_called(name: str) -> Option<Obj> needs { Objc } {
         }
     }
     .None
+}
+
+// ---- windows ----
+
+/// Where a window was before Keymonk moved it, so that it can go back.
+pub struct Was {
+    /// macOS's handle for the window, held until this is dropped; 0 for Keymonk's own.
+    win: u64
+    pid: i32
+    before: keymonk.windows.Frame
+    after: keymonk.windows.Frame
+}
+
+const MOST_WAS: u64 = 40
+
+/// Whether macOS lets Keymonk move windows.
+pub fn may_move() -> bool needs { Access } { if std.os.target() is .MacOs { Access.trusted() } else { false } }
+
+/// Has macOS ask for that. It asks once, and after that only System Settings can change it.
+pub fn ask_to_move() needs { Access, Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(key) = ns("AXTrustedCheckOptionPrompt") else { return }
+        let .Some(yes) = Objc.truth(Objc.number_class(), true) else { return }
+        if Objc.pair(Objc.dictionary_class(), yes, key) is .Some(d) { let _ = Access.ask(d) }
+    }
+}
+
+/// Every display's room for windows, from the main display's top left corner, and that display's height.
+priv fn rooms() -> (Vec<keymonk.windows.Frame>, f64) needs { Objc } {
+    let out: Vec<keymonk.windows.Frame> = []
+    let tall: f64 = 0.0
+    if std.os.target() is .MacOs {
+        if Objc.screens(Objc.screen_class()) is .Some(list) {
+            for i in 0..Objc.count(list) {
+                let .Some(s) = Objc.at(list, i) else { continue }
+                // The first is the one with the menu bar, whose bottom left corner AppKit counts from.
+                if i == 0 { tall = Objc.frame(s).h }
+                out.push(flip(Objc.free_area(s), tall))
+            }
+        }
+    }
+    (out, tall)
+}
+
+/// Between AppKit's corner, at the bottom, and everyone else's, at the top. It's its own opposite.
+priv fn flip(a: Area, tall: f64) -> keymonk.windows.Frame { keymonk.windows.Frame { x: a.x, y: tall - a.y - a.h, w: a.w, h: a.h } }
+
+priv fn read_frame(win: u64, at: Obj, size: Obj) -> Option<keymonk.windows.Frame> needs { Access } {
+    if std.os.target() is .MacOs {
+        let p: u64 = 0u64
+        if Access.get(win, at, mut p) != 0i32 || p == 0u64 { return .None }
+        let spot = Spot { x: 0.0, y: 0.0 }
+        let ok = Access.read_spot(p, 1u32, mut spot)
+        Access.free(p)
+        let s: u64 = 0u64
+        if Access.get(win, size, mut s) != 0i32 || s == 0u64 { return .None }
+        let e = Extent { w: 0.0, h: 0.0 }
+        ok = Access.read_extent(s, 2u32, mut e) && ok
+        Access.free(s)
+        if ok { return .Some(keymonk.windows.Frame { x: spot.x, y: spot.y, w: e.w, h: e.h }) }
+    }
+    .None
+}
+
+priv fn put_at(win: u64, name: Obj, x: f64, y: f64) needs { Access } {
+    if std.os.target() is .MacOs { let v = Access.spot(1u32, Spot { x, y }); if v != 0u64 { let _ = Access.set(win, name, v); Access.free(v) } }
+}
+
+priv fn make_size(win: u64, name: Obj, w: f64, h: f64) needs { Access } {
+    if std.os.target() is .MacOs { let v = Access.extent(2u32, Extent { w, h }); if v != 0u64 { let _ = Access.set(win, name, v); Access.free(v) } }
+}
+
+/// Reads a yes or no. Anything else, such as an app that has never heard of it, is a no.
+priv fn says(element: u64, name: Obj) -> bool needs { Access, Objc } {
+    let v: u64 = 0u64
+    if std.os.target() is .MacOs {
+        if Access.get(element, name, mut v) != 0i32 || v == 0u64 { return false }
+        let yes = Objc.integer(Obj { raw: v }) != 0i64
+        Access.free(v)
+        return yes
+    }
+    false
+}
+
+/// Moves the window in front. Answers why it couldn't, or "".
+pub fn move_front(p: keymonk.windows.Place, mut was: Vec<Was>) -> str needs { Access, Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(ws) = Objc.workspace(Objc.workspace_class()) else { return "macOS didn't say which app is in front." }
+        let .Some(front) = Objc.front(ws) else { return "There's no window in front to move." }
+        let pid = Objc.pid(front)
+        let mine = match Objc.process(Objc.process_class()) { .Some(me) => Objc.pid(me) == pid, .None => false }
+        if mine { return move_mine(p, pid, mut was) }
+        let app = Access.app(pid)
+        if app == 0u64 { return "There's no window in front to move." }
+        defer Access.free(app)
+        // An app that hangs mustn't take Keymonk with it.
+        let _ = Access.patience(app, 0.5f32)
+        let .Some(focused) = ns("AXFocusedWindow") else { return "" }
+        let .Some(at) = ns("AXPosition") else { return "" }
+        let .Some(size) = ns("AXSize") else { return "" }
+        let .Some(full) = ns("AXFullScreen") else { return "" }
+        let .Some(smooth) = ns("AXEnhancedUserInterface") else { return "" }
+        let win: u64 = 0u64
+        let code = Access.get(app, focused, mut win)
+        if code != 0i32 || win == 0u64 { return if code == -25204i32 { "That app isn't answering right now." } else { "There's no window in front to move." } }
+        let _ = Access.patience(win, 0.5f32)
+        if says(win, full) { Access.free(win); return "This window is in full screen. Leave that first." }
+        let .Some(now) = read_frame(win, at, size) else { Access.free(win); return "This window can't be moved." }
+        let (list, _) = rooms()
+        if list.is_empty() { Access.free(win); return "" }
+        let known = find_was(was, win, pid)
+        let (want, room, why) = plan_move(p, now, list, was, known)
+        if !why.is_empty() { Access.free(win); return why }
+        // With a helper app about, some apps glide to each new size, and end up in the wrong place.
+        let glides = says(app, smooth)
+        if glides { if Objc.truth(Objc.number_class(), false) is .Some(no) { let _ = Access.set(app, smooth, no.raw) } }
+        // The size comes twice: a window can't grow past the display it's still on.
+        make_size(win, size, want.w, want.h)
+        put_at(win, at, want.x, want.y)
+        make_size(win, size, want.w, want.h)
+        let got = read_frame(win, at, size) ?? want
+        if !got.within(want, 0.6) {
+            let right = keymonk.windows.settle(p, want, got, room)
+            if !right.within(got, 0.6) { put_at(win, at, right.x, right.y); got = read_frame(win, at, size) ?? right }
+        }
+        if glides { if Objc.truth(Objc.number_class(), true) is .Some(yes) { let _ = Access.set(app, smooth, yes.raw) } }
+        remember(p, mut was, known, Was { win, pid, before: now, after: got })
+        return if got.like(now) && !want.like(now) { "This window can't be moved." } else { "" }
+    }
+    let _ = was
+    ""
+}
+
+/// Keymonk's own window doesn't need to ask anyone.
+priv fn move_mine(p: keymonk.windows.Place, pid: i32, mut was: Vec<Was>) -> str needs { Access, Objc } {
+    if std.os.target() is .MacOs {
+        let .Some(app) = Objc.app(Objc.app_class()) else { return "" }
+        let .Some(win) = Objc.key_window(app) else { return "There's no window in front to move." }
+        let (list, tall) = rooms()
+        if list.is_empty() { return "" }
+        let now = flip(Objc.frame(win), tall)
+        let known = find_was(was, 0u64, pid)
+        let (want, room, why) = plan_move(p, now, list, was, known)
+        if !why.is_empty() { return why }
+        let up = flip(Area { x: want.x, y: want.y, w: want.w, h: want.h }, tall)
+        Objc.set_window_frame(win, Area { x: up.x, y: up.y, w: up.w, h: up.h }, true)
+        let got = flip(Objc.frame(win), tall)
+        if !got.within(want, 0.6) {
+            let right = keymonk.windows.settle(p, want, got, room)
+            let back = flip(Area { x: right.x, y: right.y, w: right.w, h: right.h }, tall)
+            Objc.set_window_frame(win, Area { x: back.x, y: back.y, w: back.w, h: back.h }, true)
+            got = flip(Objc.frame(win), tall)
+        }
+        remember(p, mut was, known, Was { win: 0u64, pid, before: now, after: got })
+    }
+    ""
+}
+
+priv fn find_was(was: Vec<Was>, win: u64, pid: i32) -> Option<u64> needs { Access } {
+    for i in 0..was.len() {
+        if was[i].pid != pid || (was[i].win == 0u64) != (win == 0u64) { continue }
+        if win == 0u64 { return .Some(i) }
+        if std.os.target() is .MacOs { if Access.same(was[i].win, win) { return .Some(i) } }
+    }
+    .None
+}
+
+/// Where it should go, the room on that display, and why it can't, or "".
+priv fn plan_move(p: keymonk.windows.Place, now: keymonk.windows.Frame, list: Vec<keymonk.windows.Frame>, was: Vec<Was>, known: Option<u64>) -> (keymonk.windows.Frame, keymonk.windows.Frame, str) {
+    let i = keymonk.windows.on_which(now, list)
+    let room = list[i]
+    if p == keymonk.windows.Place.Restore {
+        let .Some(k) = known else { return (now, room, "Keymonk hasn't moved this window.") }
+        let to = was[k].before
+        return (to, list[keymonk.windows.on_which(to, list)], "")
+    }
+    if p == keymonk.windows.Place.NextDisplay {
+        if list.len() < 2 { return (now, room, "There's only one display.") }
+        let to = list[(i + 1) % list.len()]
+        return (keymonk.windows.carry(now, room, to), to, "")
+    }
+    (keymonk.windows.target(p, room, now), room, "")
+}
+
+/// Keeps where the window was before the first of several moves. Dragged somewhere else by hand in
+/// between, it goes back to there instead.
+priv fn remember(p: keymonk.windows.Place, mut was: Vec<Was>, known: Option<u64>, move new: Was) needs { Access } {
+    let Was { win, pid, before, after } = move new
+    let first = before
+    if known is .Some(k) {
+        if was[k].after.like(before) { first = was[k].before }
+        drop_was(mut was, k)
+    }
+    if p == keymonk.windows.Place.Restore { if std.os.target() is .MacOs { if win != 0u64 { Access.free(win) } }; return }
+    was.push(Was { win, pid, before: first, after })
+    if was.len() > MOST_WAS { drop_was(mut was, 0) }
+}
+
+priv fn drop_was(mut was: Vec<Was>, i: u64) needs { Access } {
+    if was.try_remove(i) is .Some(w) { if std.os.target() is .MacOs { if w.win != 0u64 { Access.free(w.win) } } }
 }

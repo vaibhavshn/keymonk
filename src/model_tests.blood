@@ -410,3 +410,57 @@ test "macOS is only asked for the profiles again after a visit to its settings" 
     update(mut a, Msg.OpenPane { pane: .Files })
     assert a.allowing
 }
+
+test "window keys work only while they're switched on, and the person's own keys come first" {
+    let a = demo_empty()
+    let n: Vec<u32> = []
+    assert wanted(a, mut n).len() == 1
+    update(mut a, Msg.Windows)
+    assert a.set.windows && asked(a, "save") && wanted(a, mut n).len() == 18 && n.is_empty()
+    let half = a.set.moves[0].clone()
+    a.todo.clear()
+    fired(mut a, half.uid)
+    let ran = ""
+    for d in a.todo { if d is .Run { action, .. } { ran = action.value.clone() } }
+    assert ran == "left-half"
+    // A shortcut that already had the keys keeps them.
+    a.items.push(keymonk.store.Shortcut { uid: 500u32, keys: half.keys, action: keymonk.actions.Action { kind: .Mute } })
+    n.clear()
+    let list = wanted(a, mut n)
+    assert n == [half.uid] && list.len() == 18
+    update(mut a, Msg.Windows)
+    a.todo.clear()
+    fired(mut a, half.uid)
+    assert a.todo.is_empty()
+}
+
+test "window keys are recorded, cleared and put back" {
+    let a = demo_empty()
+    update(mut a, Msg.Windows)
+    let uid = a.set.moves[0].uid
+    update(mut a, Msg.Record { rec: .Move { uid } })
+    // Taken by another window key, so it keeps waiting.
+    if a.set.moves[1].keys is .Some(c) { record_key(mut a, c.code, c.mods, 0u32) }
+    assert a.rec == Rec.Move { uid } && a.rec_note.contains("Right half")
+    record_key(mut a, 4u32, keymonk.keys.CTRL | keymonk.keys.ALT, 0u32)
+    assert a.rec == Rec.Off && a.set.moves[0].keys == keymonk.keys.parse("ctrl+alt+h") && a.set.moves_changed()
+    let_go_of_keys(mut a)
+    // The key after the leader opens it from the panel.
+    update(mut a, Msg.Record { rec: .MoveLetter { uid } })
+    record_char(mut a, 104u32)
+    assert a.rec == Rec.Off && a.set.moves[0].leader == "h"
+    open_sheet(mut a, false)
+    a.todo.clear()
+    sheet_char(mut a, 104u32)
+    assert asked(a, "run") && asked(a, "hide")
+    // Another shortcut can't take that letter now.
+    a.draft = keymonk.store.Shortcut { action: keymonk.actions.Action { kind: .Mute } }
+    a.page = .Edit
+    update(mut a, Msg.Record { rec: .Letter })
+    record_char(mut a, 104u32)
+    assert a.draft.leader.is_empty() && a.rec_note.contains("Left half")
+    update(mut a, Msg.Clear { rec: .Move { uid } })
+    assert a.set.moves[0].keys.is_none()
+    update(mut a, Msg.UsualMoves)
+    assert !a.set.moves_changed() && a.set.moves[0].leader.is_empty() && a.set.windows
+}

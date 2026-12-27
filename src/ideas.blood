@@ -62,7 +62,7 @@ priv fn Pad.take(mut p: Pad, n: u64, mods: str, key: str, led: bool) -> bool {
     if key.is_empty() || key == "k" || p.taken.contains("$mods$key") { return false }
     let .Some(c) = keymonk.keys.parse("$mods+$key") else { return false }
     if keymonk.store.clash(c, 0u32, p.a.items, p.a.set, p.a.system).is_some() { return false }
-    if led && keymonk.store.leader_clash(key, 0u32, p.a.items).is_some() { return false }
+    if led && keymonk.store.leader_clash(key, 0u32, p.a.all()).is_some() { return false }
     p.taken.push("$mods$key")
     p.out[n].item.keys = .Some(c)
     p.out[n].item.leader = if led { key.clone() } else { "" }

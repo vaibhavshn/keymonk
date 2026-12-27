@@ -16,6 +16,8 @@
   Firefox.
 - **Mac controls:** toggle dark mode, keep the Mac awake, sleep the display, lock the screen, switch Do Not Disturb, change the sound, take a
   screenshot.
+- **Windows:** put the window in front in a half, a quarter or a third of the screen, fill it, centre it, put it
+  back, or send it to the next display. Off until you switch it on.
 - **Files and links:** open a project in your editor, a folder or a page.
 - **Commands and text:** run a shell command, a script or one of your Apple Shortcuts, and paste or copy a saved
   snippet.
@@ -70,7 +72,7 @@ Shortcuts work in every app with nothing to grant.
 | macOS asks about | When | Needed for |
 |---|---|---|
 | Automation | once per app | dark mode, new tabs, and new windows in some apps |
-| Accessibility | once | pressing keys in an app that can't be controlled any other way |
+| Accessibility | once | moving windows, and pressing keys in an app that can't be controlled any other way |
 
 ## Privacy
 

@@ -1,0 +1,164 @@
+/// Where a window goes: the places Keymonk can put one, and the sums behind them. The calls to macOS
+/// are in `mac.blood`.
+namespace keymonk.windows
+
+@derive(Copy, Eq)
+pub enum Place {
+    LeftHalf, RightHalf, TopHalf, BottomHalf,
+    TopLeft, TopRight, BottomLeft, BottomRight,
+    LeftThird, MiddleThird, RightThird, LeftTwoThirds, RightTwoThirds,
+    Fill, Centre, Restore, NextDisplay,
+}
+
+/// A rectangle on the desktop, in points from the main display's top left corner.
+@derive(Copy, Eq)
+pub struct Frame { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+pub struct Group { pub title: str, pub places: Vec<Place> }
+
+pub fn groups() -> Vec<Group> {
+    [
+        Group { title: "Halves", places: [.LeftHalf, .RightHalf, .TopHalf, .BottomHalf] },
+        Group { title: "Quarters", places: [.TopLeft, .TopRight, .BottomLeft, .BottomRight] },
+        Group { title: "Thirds", places: [.LeftThird, .MiddleThird, .RightThird, .LeftTwoThirds, .RightTwoThirds] },
+        Group { title: "Size and display", places: [.Fill, .Centre, .Restore, .NextDisplay] },
+    ]
+}
+
+pub fn all() -> Vec<Place> {
+    let out: Vec<Place> = []
+    for g in groups() { for p in g.places { out.push(p) } }
+    out
+}
+
+/// The word used in the shortcuts file.
+pub fn Place.id(p: Place) -> str {
+    match p {
+        .LeftHalf => "left-half", .RightHalf => "right-half", .TopHalf => "top-half", .BottomHalf => "bottom-half",
+        .TopLeft => "top-left", .TopRight => "top-right", .BottomLeft => "bottom-left", .BottomRight => "bottom-right",
+        .LeftThird => "left-third", .MiddleThird => "middle-third", .RightThird => "right-third",
+        .LeftTwoThirds => "left-two-thirds", .RightTwoThirds => "right-two-thirds",
+        .Fill => "fill", .Centre => "centre", .Restore => "restore", .NextDisplay => "next-display",
+    }
+}
+
+pub fn from_id(id: str) -> Option<Place> {
+    for p in all() { if p.id() == id { return .Some(p) } }
+    .None
+}
+
+pub fn Place.title(p: Place) -> str {
+    match p {
+        .LeftHalf => "Left half", .RightHalf => "Right half", .TopHalf => "Top half", .BottomHalf => "Bottom half",
+        .TopLeft => "Top left", .TopRight => "Top right", .BottomLeft => "Bottom left", .BottomRight => "Bottom right",
+        .LeftThird => "Left third", .MiddleThird => "Middle third", .RightThird => "Right third",
+        .LeftTwoThirds => "Left two thirds", .RightTwoThirds => "Right two thirds",
+        .Fill => "Fill the screen", .Centre => "Centre", .Restore => "Restore last size", .NextDisplay => "Next display",
+    }
+}
+
+/// The keys each one starts with. Letters come with Shift too, since Control Option and a letter is
+/// what most people give their own shortcuts.
+pub fn Place.keys(p: Place) -> str {
+    match p {
+        .LeftHalf => "ctrl+alt+left", .RightHalf => "ctrl+alt+right", .TopHalf => "ctrl+alt+up", .BottomHalf => "ctrl+alt+down",
+        .TopLeft => "ctrl+alt+shift+u", .TopRight => "ctrl+alt+shift+i", .BottomLeft => "ctrl+alt+shift+j", .BottomRight => "ctrl+alt+shift+k",
+        .LeftThird => "ctrl+alt+shift+1", .MiddleThird => "ctrl+alt+shift+2", .RightThird => "ctrl+alt+shift+3",
+        .LeftTwoThirds => "ctrl+alt+shift+4", .RightTwoThirds => "ctrl+alt+shift+5",
+        .Fill => "ctrl+alt+return", .Centre => "ctrl+alt+shift+return", .Restore => "ctrl+alt+delete", .NextDisplay => "ctrl+alt+cmd+right",
+    }
+}
+
+/// The part of the screen it takes, as left, top, right and bottom edges from 0 to 1. None when that
+/// depends on the window.
+pub fn Place.part(p: Place) -> Option<(f64, f64, f64, f64)> {
+    let a: f64 = 1.0 / 3.0
+    let b: f64 = 2.0 / 3.0
+    match p {
+        .LeftHalf => .Some((0.0, 0.0, 0.5, 1.0)), .RightHalf => .Some((0.5, 0.0, 1.0, 1.0)),
+        .TopHalf => .Some((0.0, 0.0, 1.0, 0.5)), .BottomHalf => .Some((0.0, 0.5, 1.0, 1.0)),
+        .TopLeft => .Some((0.0, 0.0, 0.5, 0.5)), .TopRight => .Some((0.5, 0.0, 1.0, 0.5)),
+        .BottomLeft => .Some((0.0, 0.5, 0.5, 1.0)), .BottomRight => .Some((0.5, 0.5, 1.0, 1.0)),
+        .LeftThird => .Some((0.0, 0.0, a, 1.0)), .MiddleThird => .Some((a, 0.0, b, 1.0)), .RightThird => .Some((b, 0.0, 1.0, 1.0)),
+        .LeftTwoThirds => .Some((0.0, 0.0, b, 1.0)), .RightTwoThirds => .Some((a, 0.0, 1.0, 1.0)),
+        .Fill => .Some((0.0, 0.0, 1.0, 1.0)),
+        .Centre | .Restore | .NextDisplay => .None,
+    }
+}
+
+/// Where a window that's at `now` should go, on a display with this much `room`.
+pub fn target(p: Place, room: Frame, now: Frame) -> Frame {
+    if p.part() is .Some(e) {
+        // Edges are rounded, not sizes, so two halves meet exactly and three thirds leave no gap.
+        let x = edge(room.x, room.w, e.0)
+        let y = edge(room.y, room.h, e.1)
+        return Frame { x, y, w: edge(room.x, room.w, e.2) - x, h: edge(room.y, room.h, e.3) - y }
+    }
+    if p == Place.Centre {
+        let w = std.num.min(now.w, room.w)
+        let h = std.num.min(now.h, room.h)
+        return Frame { x: (room.x + (room.w - w) / 2.0).round(), y: (room.y + (room.h - h) / 2.0).round(), w, h }
+    }
+    now
+}
+
+/// A whole point along the screen. The outer edges round inwards: the room can end on half a point, and
+/// past it is the Dock or the menu bar.
+priv fn edge(from: f64, size: f64, share: f64) -> f64 {
+    if share <= 0.0 { from.ceil() } else if share >= 1.0 { (from + size).floor() } else { (from + size * share).round() }
+}
+
+/// Some windows have a smallest size, or grow in steps. One that didn't take the size it was given
+/// lines up with the edge it was sent to, and stays on the screen.
+pub fn settle(p: Place, want: Frame, got: Frame, room: Frame) -> Frame {
+    let e = p.part() ?? (0.0, 0.0, 1.0, 1.0)
+    let x = if e.0 > 0.0 && e.2 < 1.0 || p == Place.Centre { want.x + (want.w - got.w) / 2.0 } else if e.0 > 0.0 { want.x + want.w - got.w } else { want.x }
+    let y = if p == Place.Centre { want.y + (want.h - got.h) / 2.0 } else if e.1 > 0.0 { want.y + want.h - got.h } else { want.y }
+    inside(Frame { x: x.round(), y: y.round(), w: got.w, h: got.h }, room)
+}
+
+/// Moved the least it takes to be on the screen. A window that's too big keeps its top left corner there.
+pub fn inside(f: Frame, room: Frame) -> Frame {
+    let x = std.num.max(room.x, std.num.min(f.x, room.x + room.w - f.w))
+    let y = std.num.max(room.y, std.num.min(f.y, room.y + room.h - f.h))
+    Frame { x, y, w: f.w, h: f.h }
+}
+
+/// The same share of another display, in the same spot.
+pub fn carry(now: Frame, from: Frame, to: Frame) -> Frame {
+    if from.w <= 0.0 || from.h <= 0.0 { return inside(now, to) }
+    let x = (to.x + (now.x - from.x) / from.w * to.w).round()
+    let y = (to.y + (now.y - from.y) / from.h * to.h).round()
+    let w = std.num.min((now.w / from.w * to.w).round(), to.w)
+    let h = std.num.min((now.h / from.h * to.h).round(), to.h)
+    inside(Frame { x, y, w, h }, to)
+}
+
+/// The display a window is on: the one with the most of it, or else the nearest.
+pub fn on_which(f: Frame, displays: Vec<Frame>) -> u64 {
+    let best: u64 = 0
+    let most: f64 = 0.0
+    for i in 0..displays.len() {
+        let d = displays[i]
+        let w = std.num.min(f.x + f.w, d.x + d.w) - std.num.max(f.x, d.x)
+        let h = std.num.min(f.y + f.h, d.y + d.h) - std.num.max(f.y, d.y)
+        if w > 0.0 && h > 0.0 && w * h > most { most = w * h; best = i }
+    }
+    if most > 0.0 { return best }
+    let near: f64 = -1.0
+    for i in 0..displays.len() {
+        let d = displays[i]
+        let dx = f.x + f.w / 2.0 - (d.x + d.w / 2.0)
+        let dy = f.y + f.h / 2.0 - (d.y + d.h / 2.0)
+        let far = dx * dx + dy * dy
+        if near < 0.0 || far < near { near = far; best = i }
+    }
+    best
+}
+
+/// Whether two frames are the same as far as anyone can see.
+pub fn Frame.like(a: Frame, b: Frame) -> bool { a.within(b, 1.5) }
+
+pub fn Frame.within(a: Frame, b: Frame, d: f64) -> bool {
+    (a.x - b.x).abs() < d && (a.y - b.y).abs() < d && (a.w - b.w).abs() < d && (a.h - b.h).abs() < d
+}
