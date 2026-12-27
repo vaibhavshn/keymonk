@@ -92,7 +92,7 @@ const panelHTML = head => `<header>${head}</header>` + LETTERS.map(([k, ic, name
 $("#inline").innerHTML = panelHTML(`Press a letter ${combo(["ctrl", "alt", "k"])}`)
 $("#leader").innerHTML = panelHTML(`Press a letter <span class="combo"><kbd>esc</kbd></span>`)
 let before = null
-function openPanel() { before = document.activeElement; over.hidden = false; $("#leader").focus({ preventScroll: true }); tell("Leader keys. Press a letter.") }
+function openPanel() { before = document.activeElement; over.hidden = false; $("#leader").focus({ preventScroll: true }); tell("Leader key. Press a letter.") }
 function closePanel() { over.hidden = true; before?.focus?.({ preventScroll: true }) }
 function letter(k, panel) {
   const row = LETTERS.find(l => l[0] === k)
