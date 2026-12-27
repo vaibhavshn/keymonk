@@ -12,6 +12,12 @@ cd "$(dirname "$0")/.."
 key="${KEYMONK_RELEASE_KEY:-$HOME/.ssh/keymonk-release}"
 source_file=src/updates.blood
 
+# The private half must never end up in the repo.
+mkdir -p "$(dirname "$key")"
+case "$(cd "$(dirname "$key")" && pwd -P)/" in
+  "$(pwd -P)"/*) echo "Keep the key outside this folder, so it can't be pushed. $key is inside it." >&2; exit 1 ;;
+esac
+
 # The last 32 bytes of an Ed25519 public key are the key itself.
 public_half() { cut -d' ' -f2 "$1.pub" | base64 -d | tail -c 32 | xxd -p | tr -d '\n'; }
 

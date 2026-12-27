@@ -8,17 +8,13 @@ on:
   push:
     branches: [main]
 
+# Each job gets only what it needs. The one that runs other people's tools can't write to the repo.
 permissions:
-  contents: write
-  pull-requests: read
-  issues: read
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
-
-env:
-  GH_TOKEN: ${{ github.token }}
 
 jobs:
   version:
@@ -31,7 +27,7 @@ jobs:
       - id: read
         run: tools/version.sh >> "$GITHUB_OUTPUT"
 
-  mac:
+  build:
     needs: version
     if: needs.version.outputs.new == 'true'
     # Built with the macOS 26 SDK, for its window shape and Liquid Glass. It still runs on macOS 15.
@@ -39,13 +35,12 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      HAS_TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY != '' }}
       BLOOD_VERSION: 0.0.23
       BLOOD_SHA256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0     # the notes list every commit since the last release
+          persist-credentials: false
 
       - name: Install Blood
         run: |
@@ -74,22 +69,52 @@ jobs:
           pgrep -x keymonk
           pkill -x keymonk
 
+      - name: Install it with Homebrew
+        run: |
+          zip="$PWD/build/Keymonk-$VERSION-arm64.zip"
+          KEYMONK_URL="file://$zip" tools/write-cask.sh "$VERSION" "$zip" build/tap
+          git config --global user.name "Keymonk"
+          git config --global user.email "build@localhost"
+          git -C build/tap init --quiet --initial-branch main
+          git -C build/tap add . && git -C build/tap commit --quiet -m "Keymonk $VERSION"
+          brew tap vaibhavshn/tap "$PWD/build/tap"
+          brew install --cask vaibhavshn/tap/keymonk
+          test "$(plutil -extract CFBundleShortVersionString raw /Applications/Keymonk.app/Contents/Info.plist)" = "$VERSION"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app
+          path: build/Keymonk-*-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+      HAS_TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0     # the notes list every commit since the last release
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: app
+          path: build
+
       - name: Release
         run: |
           RELEASE_TAG="v$VERSION" tools/release-notes.sh > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip" \
             --target "$GITHUB_SHA" --title "Keymonk $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
-
-      - name: Write the Homebrew cask and install from it
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          tools/write-cask.sh "$VERSION" "build/Keymonk-$VERSION-arm64.zip" build/tap
-          git -C build/tap init --quiet --initial-branch main
-          git -C build/tap add . && git -C build/tap commit --quiet -m "Keymonk $VERSION"
-          brew tap vaibhavshn/tap "$PWD/build/tap"
-          HOMEBREW_GITHUB_API_TOKEN="$GH_TOKEN" brew install --cask vaibhavshn/tap/keymonk
-          test "$(plutil -extract CFBundleShortVersionString raw /Applications/Keymonk.app/Contents/Info.plist)" = "$VERSION"
 
       - uses: actions/checkout@v7
         if: env.HAS_TAP_KEY == 'true'
@@ -104,8 +129,10 @@ jobs:
             echo "::warning::The tap still has the last version, because TAP_DEPLOY_KEY isn't set. See CONTRIBUTING.md."
             exit 0
           fi
-          cp build/tap/Casks/keymonk.rb homebrew-tap/Casks/keymonk.rb
+          tools/write-cask.sh "$VERSION" "build/Keymonk-$VERSION-arm64.zip" homebrew-tap
           cd homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/keymonk.rb
           git commit -m "Keymonk $VERSION"
           git push

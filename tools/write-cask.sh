@@ -1,15 +1,20 @@
 #!/bin/bash
 # Writes the Homebrew cask for a release that's already on GitHub, into a copy of the tap:
 #   tools/write-cask.sh 0.4.0 build/Keymonk-0.4.0-arm64.zip ../homebrew-tap
+# KEYMONK_URL makes it install from there instead, to try a build that isn't released yet.
 set -euo pipefail
 version=$1 zip=$2 tap=$3
 
 repo=${GITHUB_REPOSITORY:-vaibhavshn/keymonk}
 name=$(basename "$zip")
 sha=$(shasum -a 256 "$zip" | cut -d' ' -f1)
-private=$(gh api "repos/$repo" --jq .private)
+private=false
+if [[ -z "${KEYMONK_URL:-}" ]]; then private=$(gh api "repos/$repo" --jq .private); fi
 
-if [[ "$private" == "true" ]]; then
+if [[ -n "${KEYMONK_URL:-}" ]]; then
+  before=''
+  url="  url \"$KEYMONK_URL\""
+elif [[ "$private" == "true" ]]; then
   # A private release only downloads through GitHub's API, with a token.
   asset=$(gh api "repos/$repo/releases/tags/v$version" --jq ".assets[] | select(.name == \"$name\") | .id")
   if [[ -z "$asset" ]]; then echo "Release v$version has no $name." >&2; exit 1; fi
