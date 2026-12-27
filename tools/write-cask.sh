@@ -49,10 +49,5 @@ $url
     "~/.config/keymonk",
     "~/Library/Application Support/Keymonk",
   ]
-
-  caveats <<~EOS
-    Apple hasn't notarized Keymonk, so macOS blocks its first launch. To allow it, open Keymonk
-    once, then choose Open Anyway in System Settings, Privacy & Security.
-  EOS
 end
 EOF

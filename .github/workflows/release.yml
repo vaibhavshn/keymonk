@@ -74,9 +74,6 @@ jobs:
           gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip" \
             --target "$GITHUB_SHA" --title "Keymonk $VERSION" --notes-file - <<EOF
           For Apple silicon Macs with macOS 15 or newer. The README has the install steps.
-
-          This build isn't notarized by Apple, so macOS blocks the first launch. Allow it in
-          System Settings, Privacy & Security, with Open Anyway.
           EOF
 
       - name: Write the Homebrew cask and install from it
