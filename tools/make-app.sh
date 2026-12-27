@@ -16,6 +16,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp build/keymonk "$app/Contents/MacOS/keymonk"
 cp assets/Keymonk.icns assets/KeymonkMenu*.png assets/LUCIDE-LICENSE.txt "$app/Contents/Resources/"
 cp assets/Info.plist "$app/Contents/Info.plist"
+# macOS tells builds apart by this number, so it's the version too.
+plutil -replace CFBundleVersion -string "$(plutil -extract CFBundleShortVersionString raw assets/Info.plist)" "$app/Contents/Info.plist"
 
 # "-" signs it for this Mac only. macOS then treats every rebuild as a new app and may ask for
 # its permissions again. If you have a signing identity, KEYMONK_SIGN="its name" keeps them.
