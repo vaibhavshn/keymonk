@@ -65,7 +65,7 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 ## The site
 
 `site/` is plain HTML, CSS and JavaScript with nothing to build. Open `site/index.html` in a browser to work
-on it. `.github/workflows/site.yml` publishes it from `main`.
+on it. `wrangler.jsonc` tells Cloudflare Workers to serve that folder as it is.
 
 ## Branches and releases
 
