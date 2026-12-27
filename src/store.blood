@@ -1,6 +1,48 @@
 /// The shortcuts file: a plain TOML file you can read, edit and keep with your dotfiles.
 namespace keymonk.store
 
+/// An app, as a shortcut names it.
+pub struct AppRef { pub name: str = "", pub id: str }
+
+/// The apps a shortcut works in. With none named it works everywhere.
+pub struct Scope {
+    pub apps: Vec<AppRef> = []
+    /// The apps named are the ones it leaves alone, not the ones it works in.
+    pub except: bool = false
+}
+
+priv fn same_id(a: str, b: str) -> bool { a == b || keymonk.keys.lower(a) == keymonk.keys.lower(b) }
+
+pub fn Scope.has(s: Scope, id: str) -> bool { for x in s.apps { if same_id(x.id, id) { return true } }; false }
+
+/// Belongs to certain apps, and so goes before the everyday shortcuts there.
+pub fn Scope.only(s: Scope) -> bool { !s.apps.is_empty() && !s.except }
+
+/// Whether it works while this app is in front.
+pub fn Scope.fits(s: Scope, app: str) -> bool { s.apps.is_empty() || s.has(app) != s.except }
+
+/// Whether two shortcuts could want the same key in the same app with neither going first.
+pub fn Scope.meets(a: Scope, b: Scope) -> bool {
+    if a.only() != b.only() { return false }
+    if !a.only() { return true }
+    for x in a.apps { if b.has(x.id) { return true } }
+    false
+}
+
+pub fn AppRef.title(x: AppRef) -> str { if x.name.trim().is_empty() { x.id.clone() } else { x.name.trim() } }
+
+/// "Google Chrome", "Chrome and Zed" or "Chrome, Zed and 2 more".
+pub fn Scope.names(s: Scope) -> str {
+    let n = s.apps.len()
+    if n == 0 { return "" }
+    if n == 1 { return s.apps[0].title() }
+    if n == 2 { return "${s.apps[0].title()} and ${s.apps[1].title()}" }
+    if n == 3 { return "${s.apps[0].title()}, ${s.apps[1].title()} and ${s.apps[2].title()}" }
+    "${s.apps[0].title()}, ${s.apps[1].title()} and ${n - 2} more"
+}
+
+pub fn Scope.words(s: Scope) -> str { if s.apps.is_empty() { "Any app" } else if s.except { "Every app except ${s.names()}" } else { "Only ${s.names()}" } }
+
 pub struct Shortcut {
     /// Keymonk's number for it while running; never saved.
     pub uid: u32 = 0u32
@@ -13,6 +55,7 @@ pub struct Shortcut {
     pub leader: str = ""
     /// The key of the group it's in, pressed before that one, or "".
     pub group: str = ""
+    pub scope: Scope = Scope {}
     pub on: bool = true
     pub action: keymonk.actions.Action
 }
@@ -61,6 +104,8 @@ pub struct Settings {
     pub windows: bool = false
     /// Those keys: a shortcut for each place a window can go.
     pub moves: Vec<Shortcut> = []
+    /// The apps they leave alone.
+    pub moves_skip: Vec<AppRef> = []
     pub groups: Vec<Group> = []
 }
 
@@ -127,6 +172,30 @@ priv fn action_of(t: toml.Value, kind: keymonk.actions.Kind, steps: Vec<keymonk.
     keymonk.actions.Action { kind, app: text_of(t, "app"), app_id: text_of(t, "app_id"), value: text_of(t, "value"), folder: text_of(t, "folder"), profile: text_of(t, "profile"), profile_name: text_of(t, "profile_name"), steps: steps.clone(), no_wait: !(t.get_bool("wait") ?? true) }
 }
 
+/// The apps under `key`: `{ app = "Zed", id = "dev.zed.Zed" }` each, or just the id. None when one of
+/// them can't be used, because leaving it out would change where the shortcut works.
+priv fn apps_of(t: toml.Value, key: str, where: str, mut problems: Vec<str>) -> Option<Vec<AppRef>> {
+    let out: Vec<AppRef> = []
+    let .Some(list) = t.get_array(key) else {
+        if t.get(key).is_some() { problems.push("$where: $key needs a list of apps."); return .None }
+        return .Some(out)
+    }
+    for x in list {
+        let id = (match x { .Str { v } => v.clone(), _ => text_of(x, "id") }).trim().clone()
+        if id.is_empty() { problems.push("$where: each app in $key needs its id, such as com.apple.Safari."); return .None }
+        if !(Scope { apps: out.clone() }).has(id) { out.push(AppRef { name: text_of(x, "app").trim().clone(), id }) }
+    }
+    .Some(out)
+}
+
+priv fn scope_of(t: toml.Value, where: str, mut problems: Vec<str>) -> Option<Scope> {
+    let .Some(only) = apps_of(t, "only_in", where, mut problems) else { return .None }
+    let .Some(skip) = apps_of(t, "except_in", where, mut problems) else { return .None }
+    if !only.is_empty() && !skip.is_empty() { problems.push("$where has both only_in and except_in. Keep one of them."); return .None }
+    let except = !skip.is_empty()
+    .Some(Scope { apps: if except { skip } else { only }, except })
+}
+
 pub fn parse(text: str) -> Reading {
     let root = toml.parse(text) catch { e => { return Reading.Broken { why: "$e" } } }
     let problems: Vec<str> = []
@@ -139,6 +208,7 @@ pub fn parse(text: str) -> Reading {
         set.updates = t.get_bool("updates") ?? true
         set.terminal = text_of(t, "terminal")
         set.windows = t.get_bool("windows") ?? false
+        set.moves_skip = apps_of(t, "windows_except_in", "Windows", mut problems) ?? []
     }
     if root.get_array("group") is .Some(list) {
         for t in list {
@@ -179,6 +249,8 @@ pub fn parse(text: str) -> Reading {
                 continue
             }
             let (group, lead_name) = leader_of(t, where, mut set.groups, mut problems)
+            // Without knowing where it belongs, it stays off rather than working everywhere.
+            let scope = scope_of(t, where, mut problems)
             let steps: Vec<keymonk.actions.Action> = []
             if kind == keymonk.actions.Kind.Chain { if t.get_array("step") is .Some(parts) {
                 for p in parts {
@@ -196,7 +268,8 @@ pub fn parse(text: str) -> Reading {
                 cap: text_of(t, "key_label"),
                 leader: lead_name,
                 group,
-                on: t.get_bool("on") ?? true,
+                on: scope.is_some() && (t.get_bool("on") ?? true),
+                scope: scope ?? Scope {},
                 action: action_of(t, kind, steps),
             })
         }
@@ -243,6 +316,20 @@ priv fn line(mut out: std.bytes.Bytes, key: str, value: str) {
     out.push_byte('\n')
 }
 
+priv fn write_apps(mut out: std.bytes.Bytes, key: str, apps: Vec<AppRef>) {
+    if apps.is_empty() { return }
+    out.push_str("$key = [")
+    for i in 0..apps.len() {
+        if i > 0 { out.push_str(", ") }
+        out.push_str("{ ")
+        if !apps[i].name.is_empty() { out.push_str("app = "); toml.write_toml_basic_str(mut out, apps[i].name); out.push_str(", ") }
+        out.push_str("id = ")
+        toml.write_toml_basic_str(mut out, apps[i].id)
+        out.push_str(" }")
+    }
+    out.push_str("]\n")
+}
+
 pub const HEADER: str = """
 # Your Keymonk shortcuts. You can edit this file: Keymonk picks up changes when you save it.
 # Keymonk writes the file again when you change something in its window, and that drops
@@ -277,6 +364,7 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
     out.push_str(if set.updates { "updates = true\n" } else { "updates = false\n" })
     if !set.terminal.is_empty() { line(mut out, "terminal", set.terminal) }
     if set.windows { out.push_str("windows = true\n") }
+    write_apps(mut out, "windows_except_in", set.moves_skip)
     for g in set.groups {
         out.push_str("\n[[group]]\n")
         line(mut out, "key", g.key)
@@ -301,6 +389,7 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
         if s.keys is .Some(c) { line(mut out, "keys", c.text()) }
         if !s.cap.is_empty() { line(mut out, "key_label", s.cap) }
         if !s.leader.is_empty() { line(mut out, "after_leader", s.after()) }
+        write_apps(mut out, if s.scope.except { "except_in" } else { "only_in" }, s.scope.apps)
         write_action(mut out, s.action)
         if !s.on { out.push_str("on = false\n") }
         for x in s.action.steps { out.push_str("\n[[shortcut.step]]\n"); write_action(mut out, x) }
@@ -367,29 +456,40 @@ priv fn everyday(c: keymonk.keys.Chord) -> str {
     ""
 }
 
-/// Checks `c` against Keymonk's own shortcuts, then macOS, then what most apps use.
-pub fn clash(c: keymonk.keys.Chord, skip: u32, items: Vec<Shortcut>, set: Settings, system: Vec<keymonk.keys.Chord>) -> Option<Clash> {
+/// Checks `c` against Keymonk's own shortcuts, then macOS, then what most apps use. `scope` is where it
+/// would work; .None is for keys of Keymonk's own, such as the leader, which no app's shortcut goes before.
+pub fn clash(c: keymonk.keys.Chord, skip: u32, scope: Option<Scope>, items: Vec<Shortcut>, set: Settings, system: Vec<keymonk.keys.Chord>) -> Option<Clash> {
     for s in items {
-        if s.uid != skip && s.keys == .Some(c) { return .Some(Clash { text: "Already used by \"${s.title()}\".", hard: true }) }
+        if s.uid != skip && s.keys == .Some(c) && meet(scope, s.scope) { return .Some(Clash { text: "Already used by \"${s.title()}\"${in_apps(scope, s.scope)}.", hard: true }) }
     }
     if set.windows { for s in set.moves {
-        if s.uid != skip && s.keys == .Some(c) { return .Some(Clash { text: "Already used for \"${s.title()}\" under Windows.", hard: true }) }
+        if s.uid != skip && meet(scope, Scope {}) && s.keys == .Some(c) { return .Some(Clash { text: "Already used for \"${s.title()}\" under Windows.", hard: true }) }
     } }
     for g in set.groups { if g.uid != skip && g.keys == .Some(c) { return .Some(Clash { text: "Already opens the group \"${g.title()}\".", hard: true }) } }
     if skip != LEADER_ID && set.leader == .Some(c) { return .Some(Clash { text: "Already used as the leader key.", hard: true }) }
     if skip != PAUSE_ID && set.pause == .Some(c) { return .Some(Clash { text: "Already used to pause Keymonk.", hard: true }) }
     for k in system { if k == c { return .Some(Clash { text: "macOS uses ${c.words()} too. Change it there, or pick another.", hard: false }) } }
     let w = everyday(c)
-    if !w.is_empty() { return .Some(Clash { text: "${c.words()} is $w in most apps. It would stop working there.", hard: false }) }
+    if !w.is_empty() { return .Some(Clash { text: "${c.words()} is $w in most apps. It would stop working ${match scope { .Some(x) if x.only() => "in ${x.names()}", _ => "there" }}.", hard: false }) }
     .None
+}
+
+priv fn meet(a: Option<Scope>, b: Scope) -> bool { match a { .Some(x) => x.meets(b), .None => true } }
+
+/// Which app two shortcuts of certain apps meet in, for the end of a sentence.
+priv fn in_apps(a: Option<Scope>, b: Scope) -> str {
+    let .Some(x) = a else { return "" }
+    if !x.only() { return "" }
+    for y in x.apps { if b.has(y.id) { return " in ${y.title()}" } }
+    ""
 }
 
 /// Whether something else already has this key: inside `group`, or right after the leader when that's "".
 /// Only there do the groups' own keys count.
-pub fn leader_clash(group: str, key: str, skip: u32, items: Vec<Shortcut>, groups: Vec<Group>) -> Option<Clash> {
+pub fn leader_clash(group: str, key: str, skip: u32, scope: Option<Scope>, items: Vec<Shortcut>, groups: Vec<Group>) -> Option<Clash> {
     if key.is_empty() { return .None }
     if group.is_empty() { for g in groups { if g.uid != skip && g.key == key { return .Some(Clash { text: "${cap_text(key)} already opens the group \"${g.title()}\".", hard: true }) } } }
-    for s in items { if s.uid != skip && s.leader == key && s.group == group { return .Some(Clash { text: "\"${s.title()}\" already uses this letter.", hard: true }) } }
+    for s in items { if s.uid != skip && s.leader == key && s.group == group && meet(scope, s.scope) { return .Some(Clash { text: "\"${s.title()}\" already uses this letter${in_apps(scope, s.scope)}.", hard: true }) } }
     .None
 }
 

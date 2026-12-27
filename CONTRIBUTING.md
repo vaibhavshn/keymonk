@@ -42,6 +42,7 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 - a shortcut fires while another app is in front
 - the menu bar icon opens the window, and its right click menu pauses and quits
 - dark mode, a new tab and a browser profile, with the browser open and closed
+- a shortcut for one app: it works there, and its keys reach other apps as usual
 - the window keys, with the Dock on each side, on two displays, and with a window that has a smallest size
 - the recorder takes Command Q, Option E and F13, and explains why Command Space doesn't arrive
 - the leader panel opens, runs a letter, opens a group, searches with Space and closes with Escape
@@ -54,6 +55,7 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 | `src/chain.blood`, `src/ideas.blood` | Lists of steps and pasting, and the Ideas page |
 | `src/actions.blood` | What each action does, planned as exact steps before anything runs |
 | `src/browsers.blood` | Browser profiles |
+| `src/apps.blood` | Shortcuts for certain apps: choosing them, and the list sorted by app |
 | `src/groups.blood` | Making, changing and deleting groups, and the group the window keys share |
 | `src/windows.blood` | The places a window can go, their usual keys and the arithmetic |
 | `src/store.blood` | The shortcuts file and clash checks |

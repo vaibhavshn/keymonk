@@ -27,6 +27,8 @@
 - **Leader key:** press Option K, then one letter, so you remember words and not key positions.
 - **Groups:** put a set of shortcuts behind one letter. Option K, W, H is the left half of the screen, and a group
   can stay open to press several keys in a row.
+- **Shortcuts per app:** the same key can do one thing in Chrome, another in Zed, and the usual thing everywhere
+  else. A shortcut can also leave some apps alone.
 - **Warnings about clashes** with macOS, common app shortcuts and your own.
 - **One plain file** for everything, ready for your dotfiles.
 

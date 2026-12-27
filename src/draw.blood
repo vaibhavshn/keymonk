@@ -34,7 +34,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     .Ideas => ideas_page(a, t, mut v),
                     .Permissions => permissions_page(a, t, mut v),
                     .Settings => settings_page(a, t, mut v),
-                    .Windows => if a.pick == Pick.Group { pick_page(a, t, mut v) } else { windows_page(a, t, mut v) },
+                    .Windows => if a.pick == Pick.Group || a.pick == Pick.Where { pick_page(a, t, mut v) } else { windows_page(a, t, mut v) },
                     .Group => group_page(a, t, mut v),
                     .Edit => if a.pick == Pick.Nothing { edit_page(a, t, mut v) } else { pick_page(a, t, mut v) },
                 }
@@ -145,9 +145,9 @@ priv fn pause_row(a: App, t: Theme, mut v: ui.View<Msg>) {
 // ---- page parts ----
 
 priv fn head(a: App, t: Theme, mut v: ui.View<Msg>, title: str, back: bool, taken: f32, rest: (mut ui.View<Msg>) -> ()) {
-    v.row("head", ui.Box { w: .Fill, h: px(HEAD_H), align: .Center, gap: 8.0, pad: ui.Insets { left: if back { 14.0 } else if side_w(a) > 0.0 { PAD } else { 90.0 }, right: 16.0 } }) { mut v =>
+    v.row("head", ui.Box { w: .Fill, h: px(HEAD_H), align: .Center, gap: 8.0, pad: ui.Insets { left: if side_w(a) <= 0.0 { 90.0 } else if back { 14.0 } else { PAD }, right: 16.0 } }) { mut v =>
         if back { icon_button(t, mut v, "back", "Back", "chevron-left", Msg.Back) }
-        let room = std.num.max(40.0, main_w(a) - taken - (if back { 84.0 } else if side_w(a) > 0.0 { PAD + 32.0 } else { 122.0 }))
+        let room = std.num.max(40.0, main_w(a) - taken - (if side_w(a) <= 0.0 { if back { 160.0 } else { 122.0 } } else if back { 84.0 } else { PAD + 32.0 }))
         txf(mut v, "title", title, c(t.text), FONT, ui.FACE_SEMIBOLD, room)
         v.spacer("s", .Fill, px(1.0))
         rest(mut v)
@@ -214,20 +214,37 @@ priv fn list_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     let keys = keys_column(a, mut v, rows)
     v.scroll("rows", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.0, right: 14.0, bottom: 20.0 } }) { mut v =>
         if !a.problems.is_empty() { problem_card(a, t, mut v, w) }
-        let sections: u64 = 0
-        for sec in SECTIONS { for i in rows { if a.items[i].action.section() == sec { sections += 1; break } } }
+        let groups = a.app_groups(rows)
+        let sections: u64 = groups.len()
+        for sec in SECTIONS { for i in rows { if !a.items[i].scope.only() && a.items[i].action.section() == sec { sections += 1; break } } }
         let n: u64 = 0
         for sec in SECTIONS {
             let titled = false
             for i in rows {
-                if a.items[i].action.section() != sec { continue }
+                if a.items[i].scope.only() || a.items[i].action.section() != sec { continue }
                 // One kind of shortcut needs no heading.
                 if !titled && sections > 1 {
                     titled = true
                     v.row_ix(n, ui.Box { w: .Fill, h: px(if n == 0 { 24.0 } else { 36.0 }), align: .End, pad: ui.Insets { left: 10.0, bottom: 6.0 } }) { mut v => tx(mut v, "t", sec.title(), c(t.dim), 11.0, ui.FACE_SEMIBOLD) }
                     n += 1
                 }
-                shortcut_row(a, t, mut v, i, w, keys)
+                shortcut_row(a, t, mut v, i, w, keys, "")
+            }
+        }
+        // Then what each app has of its own. A shortcut for two apps is in both places.
+        for k in 0..groups.len() {
+            let x = groups[k]
+            v.col_at("app", k, ui.Box { w: .Fill }) { mut v =>
+                v.row("h", ui.Box { w: .Fill, h: px(if n == 0 { 28.0 } else { 40.0 }), align: .End, gap: 7.0, pad: ui.Insets { left: 10.0, right: 8.0, bottom: 5.0 } }) { mut v =>
+                    v.row("a", ui.Box { w: .Fill, h: px(20.0), align: .Center, gap: 7.0 }) { mut v =>
+                        app_face(a, t, mut v, "f", x.id, 16.0)
+                        txf(mut v, "t", x.title(), c(t.dim), 11.0, ui.FACE_SEMIBOLD, w - 170.0)
+                        if a.missing(x.id) { tx(mut v, "m", "not installed", c(t.warn), 11.0, ui.FACE_REGULAR) }
+                    }
+                    icon_button(t, mut v, "new", "New shortcut for ${x.title()}", "plus", Msg.NewIn { id: x.id.clone(), name: x.name.clone() })
+                }
+                n += 1
+                for i in rows { if a.items[i].scope.only() && a.items[i].scope.has(x.id) { shortcut_row(a, t, mut v, i, w, keys, x.id) } }
             }
         }
     }
@@ -256,7 +273,8 @@ priv fn keys_column(a: App, mut v: ui.View<Msg>, rows: Vec<u64>) -> f32 {
 
 const ROW_H: f32 = 42.0
 
-priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys: f32) {
+/// `under` is the app whose list this is in, or "".
+priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys: f32, under: str) {
     let s = a.items[i]
     let state = a.state(s)
     let off = state == State.Off || state == State.Review || a.paused
@@ -271,7 +289,7 @@ priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys
             face(a, mut v, "f", s.action, 26.0, off)
             v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                 txf(mut v, "n", s.title(), if off { c(t.dim) } else { c(t.text) }, FONT, ui.FACE_REGULAR, room)
-                let (d, ink) = row_detail(a, t, s, state)
+                let (d, ink) = row_detail(a, t, s, state, under)
                 txf(mut v, "d", d, c(ink), 11.0, ui.FACE_REGULAR, room)
             }
         }
@@ -289,16 +307,22 @@ priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys
     }
 }
 
-priv fn row_detail(a: App, t: Theme, s: keymonk.store.Shortcut, state: State) -> (str, u32) {
+priv fn row_detail(a: App, t: Theme, s: keymonk.store.Shortcut, state: State, under: str) -> (str, u32) {
     if a.runs(s.action) { return ("Running", t.good) }
     if state == State.Review { return ("Look at this one before it can run", t.warn) }
     let p = s.action.problem()
     if !p.is_empty() { return (p, t.bad) }
-    if state == State.Refused { for o in a.items { if o.uid != s.uid && o.keys == s.keys && a.live(o) { return ("Same keys as \"${o.title()}\"", t.bad) } } }
+    if state == State.Refused { for o in a.items { if o.uid != s.uid && o.keys == s.keys && a.live(o) && o.scope.meets(s.scope) { return ("Same keys as \"${o.title()}\"", t.bad) } } }
     if state == State.Refused { return ("Another app is using these keys", t.bad) }
     if a.apps_read && !s.action.app_id.is_empty() && path_of(a, s.action.app_id).is_empty() && s.action.app_id != "com.apple.finder" { return ("${if s.action.app.is_empty() { s.action.app_id.clone() } else { s.action.app.clone() }} isn't on this Mac", t.bad) }
     if state == State.NoKeys { return ("No keys yet. Find it by searching from the leader panel.", t.faint) }
-    (s.action.detail(), t.faint)
+    let does = s.action.detail()
+    let place = if s.scope.except && !s.scope.apps.is_empty() { "Not in ${s.scope.names()}" } else {
+        let more: Vec<keymonk.store.AppRef> = []
+        for x in s.scope.apps { if x.id != under { more.push(x.clone()) } }
+        if more.is_empty() || under.is_empty() { "" } else { "Also in ${(keymonk.store.Scope { apps: more }).names()}" }
+    }
+    (if place.is_empty() { does } else if does.is_empty() { place } else { "$place \u{00B7} $does" }, t.faint)
 }
 
 priv fn problem_card(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {

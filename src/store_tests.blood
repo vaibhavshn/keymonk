@@ -46,20 +46,20 @@ test "bad entries are listed and the good ones still work" {
 test "clashes name what's in the way" {
     let set = Settings.fresh()
     let items = sample()
-    let own = clash(keymonk.keys.parse("cmd+alt+s") ?? default_leader(), 0u32, items, set, [])
+    let own = clash(keymonk.keys.parse("cmd+alt+s") ?? default_leader(), 0u32, .Some(Scope {}), items, set, [])
     let named = false
     if own is .Some(c) { named = c.hard && c.text.contains("Open Safari") }
     assert named
     // Not a clash with itself.
-    assert clash(keymonk.keys.parse("cmd+alt+s") ?? default_leader(), 100u32, items, set, []).is_none()
-    assert clash(default_leader(), 0u32, items, set, []).is_some()
-    assert clash(default_leader(), LEADER_ID, items, set, []).is_none()
+    assert clash(keymonk.keys.parse("cmd+alt+s") ?? default_leader(), 100u32, .Some(Scope {}), items, set, []).is_none()
+    assert clash(default_leader(), 0u32, .Some(Scope {}), items, set, []).is_some()
+    assert clash(default_leader(), LEADER_ID, .None, items, set, []).is_none()
     let soft = false
-    if clash(keymonk.keys.parse("cmd+c") ?? default_leader(), 0u32, items, set, []) is .Some(c) { soft = !c.hard && c.text.contains("Copy") }
+    if clash(keymonk.keys.parse("cmd+c") ?? default_leader(), 0u32, .Some(Scope {}), items, set, []) is .Some(c) { soft = !c.hard && c.text.contains("Copy") }
     assert soft
     let sys = keymonk.keys.parse("cmd+space") ?? default_leader()
-    assert clash(sys, 0u32, items, set, [sys]).is_some()
-    assert leader_clash("", "s", 0u32, items, []).is_some() && leader_clash("", "s", 100u32, items, []).is_none() && leader_clash("", "", 0u32, items, []).is_none()
+    assert clash(sys, 0u32, .Some(Scope {}), items, set, [sys]).is_some()
+    assert leader_clash("", "s", 0u32, .Some(Scope {}), items, []).is_some() && leader_clash("", "s", 100u32, .Some(Scope {}), items, []).is_none() && leader_clash("", "", 0u32, .Some(Scope {}), items, []).is_none()
 }
 
 test "approvals are kept in their own file" {

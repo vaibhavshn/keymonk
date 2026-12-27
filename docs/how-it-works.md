@@ -14,6 +14,17 @@ front, so the app you were in stays the one your shortcut acts on. Letters are o
 - **A group that stays open** closes anyway for an action that opens an app or types for you, because the panel
   would be in the way.
 
+## Shortcuts for some apps
+
+macOS tells Keymonk when another app comes to the front, and that's all this needs. There is no permission to give.
+
+- **Keys** for an app are registered only while it's in front. Everywhere else that app's keys go to whatever you're
+  using, as if Keymonk weren't there. Keys that work in both apps stay registered through the switch.
+- **After the leader**, Keymonk looks up the app in front when you press the leader, and the panel keeps to that app
+  until it closes. The app's own keys come first, and an everyday shortcut on the same key is left out.
+- **Spotlight and similar panels** don't count as the app in front. macOS still names the app behind them.
+- **Groups, the leader and the pause key** work in every app, so an app's shortcut can't use their keys.
+
 ## Tabs, windows and profiles
 
 `open -n` starts a second copy of an app, which is wrong for most of them, so Keymonk only uses it where

@@ -53,6 +53,8 @@ after_leader = "w h"
 | `value` | The file, link, command, script, text, keys, or the name of an Apple Shortcut |
 | `folder` | Where a command runs |
 | `profile`, `profile_name` | A browser profile's folder and the name you see |
+| `only_in` | The apps it works in. Leave it out for every app. |
+| `except_in` | The apps it leaves alone, for one that works everywhere else |
 | `on` | `false` turns it off |
 
 ## What `do` can be
@@ -90,10 +92,30 @@ The icons are `folder`, `app-window`, `columns-2`, `globe`, `terminal`, `code`, 
 A letter works once right after the leader, where groups count too, and once inside each group. If a letter is there
 twice, the group or the first shortcut gets it.
 
+## Only in some apps
+
+`only_in` and `except_in` take a list of apps, each with its bundle identifier. The name is what Keymonk shows. A
+list of identifiers alone works too, such as `only_in = ["dev.zed.Zed"]`.
+
+```toml
+[[shortcut]]
+name = "Open the local site"
+after_leader = "t"
+only_in = [{ app = "Google Chrome", id = "com.google.Chrome" }, { app = "Zed", id = "dev.zed.Zed" }]
+do = "open-link"
+value = "http://localhost:3000"
+```
+
+- An app's own shortcut goes before an everyday one on the same keys, so both can use them.
+- A shortcut has one of the two, not both. If a list can't be read, the shortcut stays off until you fix it.
+
+To find an app's identifier, run `osascript -e 'id of app "Zed"'`.
+
 ## Window keys
 
 `windows = true` switches on the keys on the Windows page. Each place has usual keys, and a `[[window]]` entry
-changes one: `place`, then `keys`, `after_leader` or both. `keys = "none"` leaves a place without keys.
+changes one: `place`, then `keys`, `after_leader` or both. `keys = "none"` leaves a place without keys. Under
+`[settings]`, `windows_except_in` lists apps that all of them leave alone, written like `except_in`.
 
 | Places | Usual keys |
 |---|---|
@@ -111,7 +133,7 @@ changes one: `place`, then `keys`, `after_leader` or both. `keys = "none"` leave
 ## Several steps
 
 A `chain` has a `[[shortcut.step]]` for each thing it does, in order. A step takes the same keys as a shortcut,
-except `keys`, `after_leader`, `name` and `on`.
+except `keys`, `after_leader`, `only_in`, `except_in`, `name` and `on`.
 
 ```toml
 [[shortcut]]

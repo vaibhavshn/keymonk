@@ -54,6 +54,40 @@ pub fn demo_full() -> App {
     a
 }
 
+/// The full list, and some shortcuts for certain apps.
+pub fn demo_per_app(mut a: App) {
+    demo_groups(mut a)
+    let chrome = keymonk.store.AppRef { name: "Google Chrome", id: "com.google.Chrome" }
+    let zed = keymonk.store.AppRef { name: "Zed", id: "dev.zed.Zed" }
+    let old = keymonk.store.AppRef { name: "Sketch", id: "com.bohemiancoding.sketch3" }
+    let more = [
+        item("", "p", keymonk.actions.Action { kind: .OpenUrl, value: "https://github.com/pulls" }),
+        item("", "r", keymonk.actions.Action { kind: .RunCommand, value: "npm run dev", folder: "~/code/shop" }),
+        item("ctrl+alt+t", "t", keymonk.actions.Action { kind: .OpenUrl, value: "http://localhost:3000" }),
+        item("", "x", keymonk.actions.Action { kind: .RunShortcut, value: "Export artboards" }),
+        item("ctrl+alt+l", "", keymonk.actions.Action { kind: .CopyText, value: "https://shop.example.com/admin" }),
+    ]
+    more[0].name = "My pull requests"
+    more[1].name = "Start the dev server"
+    more[2].name = "Open the local site"
+    more[4].name = "Copy the admin address"
+    more[0].scope.apps = [chrome.clone()]
+    more[1].scope.apps = [zed.clone()]
+    more[2].scope.apps = [chrome.clone(), zed.clone()]
+    more[3].scope.apps = [old.clone()]
+    more[4].scope.apps = [chrome.clone()]
+    for s in more {
+        let n = s.clone()
+        n.uid = a.next_uid
+        a.next_uid += 1u32
+        if n.action.risky() { a.allowed.push(n.action.fingerprint()) }
+        a.items.push(n)
+    }
+    a.items[3].scope = keymonk.store.Scope { apps: [keymonk.store.AppRef { name: "Figma", id: "com.figma.Desktop" }], except: true }
+    a.sheet_app = "com.google.Chrome"
+    a.front = "com.google.Chrome"
+}
+
 /// The full list, with some of it in groups and the window keys behind W.
 pub fn demo_groups(mut a: App) {
     a.may_move = true
@@ -191,6 +225,26 @@ pub fn demo(view: str) -> App {
                 "sheetgroup" => a.sheet = Sheet { open: true, group: "w" },
                 "sheetstay" => a.sheet = Sheet { open: true, group: "s", ran: a.items[15].uid },
                 "sheetall" => a.sheet = Sheet { open: true, search: true, query: "git", at: 1 },
+                _ => {}
+            }
+        }
+        "perapp" | "appsleader" | "appsedit" | "appswhere" | "appsexcept" | "appsany" | "appsgone" | "appswindows" | "appsskip" | "appsnew" | "sheetapps" | "sheetzed" | "sheetother" => {
+            demo_per_app(mut a)
+            let two = a.items[a.items.len() - 3].uid
+            match name {
+                // The apps' own shortcuts, without the long list above them.
+                "perapp" => a.items = a.items[10..a.items.len()].to_vec(),
+                "appsleader" => a.page = .Leader,
+                "appsedit" => update(mut a, Msg.Edit { uid: two }),
+                "appswhere" => { update(mut a, Msg.Edit { uid: two }); update(mut a, Msg.ChooseWhere) }
+                "appsexcept" => { update(mut a, Msg.Edit { uid: a.items[3].uid }); update(mut a, Msg.ChooseWhere) }
+                "appsany" => { update(mut a, Msg.Edit { uid: a.items[0].uid }); update(mut a, Msg.ChooseWhere) }
+                "appsgone" => update(mut a, Msg.Edit { uid: a.items[a.items.len() - 2].uid }),
+                "appswindows" | "appsskip" => { a.page = .Windows; a.set.moves_skip = [keymonk.store.AppRef { name: "Ghostty", id: "com.mitchellh.ghostty" }]; if name == "appsskip" { update(mut a, Msg.ChooseWhere) } }
+                "appsnew" => { update(mut a, Msg.NewIn { id: "dev.zed.Zed", name: "Zed" }); update(mut a, Msg.PickKind { kind: .RunCommand }) }
+                "sheetapps" => a.sheet = Sheet { open: true },
+                "sheetzed" => { a.sheet_app = "dev.zed.Zed"; a.sheet = Sheet { open: true } }
+                "sheetother" => { a.sheet_app = "com.apple.Notes"; a.sheet = Sheet { open: true } }
                 _ => {}
             }
         }

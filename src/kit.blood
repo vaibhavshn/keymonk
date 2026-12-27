@@ -253,6 +253,12 @@ priv fn caps_of(s: keymonk.store.Shortcut) -> Vec<str> {
     caps
 }
 
+/// A box that's ticked or not, for a list where several can be chosen.
+priv fn tick(t: Theme, mut v: ui.View<Msg>, key: str, on: bool) {
+    let st = v.style(ui.Style { radius: 4.5, bg: .Some(if on { c(t.accent) } else { c(t.raised) }), border_w: if on { 0.0 } else { 1.0 }, border: .Some(c(t.edge)) })
+    v.row(key, ui.Box { w: px(16.0), h: px(16.0), align: .Center, justify: .Center, style: st }) { mut v => if on { icon_w(mut v, "i", "check", 11.0, c(0xFFFFFFu32), 2.0) } }
+}
+
 /// An action's icon, drawn plainly. Colour is left to the icons of real apps beside it.
 priv fn tile(t: Theme, mut v: ui.View<Msg>, key: str, k: keymonk.actions.Kind, size: f32, off: bool) {
     v.row(key, ui.Box { w: px(size), h: px(size), align: .Center, justify: .Center }) { mut v =>

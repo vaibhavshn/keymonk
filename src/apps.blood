@@ -1,0 +1,82 @@
+/// Shortcuts for certain apps: choosing where one works, and the list sorted by app.
+namespace keymonk
+
+/// Where the window keys work: everywhere but in the apps they leave alone.
+pub fn App.moves_scope(a: App) -> keymonk.store.Scope { keymonk.store.Scope { apps: a.set.moves_skip.clone(), except: !a.set.moves_skip.is_empty() } }
+
+/// Whether this app was looked for and isn't on this Mac.
+pub fn App.missing(a: App, id: str) -> bool { a.apps_read && id != "com.apple.finder" && path_of(a, id).is_empty() }
+
+/// The apps that have shortcuts of their own among these rows, by name.
+pub fn App.app_groups(a: App, rows: Vec<u64>) -> Vec<keymonk.store.AppRef> {
+    let out: Vec<keymonk.store.AppRef> = []
+    for i in rows {
+        if !a.items[i].scope.only() { continue }
+        for x in a.items[i].scope.apps {
+            if (keymonk.store.Scope { apps: out.clone() }).has(x.id) { continue }
+            let name = keymonk.keys.lower(x.title())
+            let at = out.len()
+            for k in 0..out.len() { if keymonk.keys.lower(out[k].title()) > name { at = k; break } }
+            if at < out.len() { let _ = try out.insert(at, x.clone()) } else { out.push(x.clone()) }
+        }
+    }
+    out
+}
+
+/// What the app the panel was opened for is called, from the shortcuts that name it.
+pub fn App.sheet_app_name(a: App) -> str {
+    for s in a.items { for x in s.scope.apps { if (keymonk.store.Scope { apps: [x.clone()] }).has(a.sheet_app) { return x.title() } } }
+    a.sheet_app.clone()
+}
+
+/// Gives apps that the file names only by their id the name they have on this Mac.
+pub fn name_apps(mut a: App) {
+    for i in 0..a.items.len() { for k in 0..a.items[i].scope.apps.len() {
+        if a.items[i].scope.apps[k].name.is_empty() { a.items[i].scope.apps[k].name = known_name(a, a.items[i].scope.apps[k].id) }
+    } }
+    for k in 0..a.set.moves_skip.len() { if a.set.moves_skip[k].name.is_empty() { a.set.moves_skip[k].name = known_name(a, a.set.moves_skip[k].id) } }
+}
+
+priv fn known_name(a: App, id: str) -> str { for e in a.apps { if e.id == id { return e.name.clone() } }; "" }
+
+// ---- choosing the apps ----
+
+/// The window keys only ever leave apps alone.
+pub fn App.where_moves(a: App) -> bool { a.page == Page.Windows }
+
+priv fn open_where(mut a: App) {
+    let now = if a.where_moves() { a.moves_scope() } else { a.draft.scope.clone() }
+    a.place = if a.where_moves() || (now.except && !now.apps.is_empty()) { Where.Except } else if now.apps.is_empty() { Where.Any } else { Where.Only }
+    a.place_apps = now.apps.clone()
+    a.place_first = now.apps.clone()
+    open_pick(mut a, Pick.Where)
+}
+
+/// Nothing chosen means everywhere, whatever the choice above the list says.
+priv fn keep_where(mut a: App) {
+    let apps: Vec<keymonk.store.AppRef> = if a.place == Where.Any { [] } else { a.place_apps.clone() }
+    if a.where_moves() {
+        a.set.moves_skip = apps
+        save(mut a)
+    } else { a.draft.scope = keymonk.store.Scope { except: a.place == Where.Except && !apps.is_empty(), apps } }
+}
+
+priv fn toggle_app(mut a: App, id: str, name: str) {
+    // Picking an app before saying how it counts means the shortcut is for that app.
+    if a.place == Where.Any { a.place = .Only; a.place_apps.clear() }
+    let left: Vec<keymonk.store.AppRef> = []
+    let had = false
+    for x in a.place_apps { if x.id == id { had = true } else { left.push(x.clone()) } }
+    if !had { left.push(keymonk.store.AppRef { name: name.clone(), id: id.clone() }) }
+    a.place_apps = left
+    keep_where(mut a)
+}
+
+/// The list to choose from: what was chosen when it opened, then every other app here.
+pub fn App.where_rows(a: App) -> Vec<keymonk.store.AppRef> {
+    let out: Vec<keymonk.store.AppRef> = []
+    let first = keymonk.store.Scope { apps: a.place_first.clone() }
+    for x in a.place_first { if matches(a.pick_query, x.title()) { out.push(x.clone()) } }
+    for e in a.apps { if !first.has(e.id) && matches(a.pick_query, e.name) { out.push(keymonk.store.AppRef { name: e.name.clone(), id: e.id.clone() }) } }
+    out
+}

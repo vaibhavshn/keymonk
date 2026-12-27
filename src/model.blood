@@ -20,7 +20,11 @@ pub struct Script {
 
 /// What the editor is asking the person to choose from, in place of its form.
 @derive(Copy, Eq)
-pub enum Pick { Nothing, Action, App, Profile, Named, Group }
+pub enum Pick { Nothing, Action, App, Profile, Named, Group, Where }
+
+/// Where a shortcut works, as the page that asks puts it.
+@derive(Copy, Eq)
+pub enum Where { Any, Only, Except }
 
 /// Which box is waiting for keys.
 @derive(Copy, Eq)
@@ -93,6 +97,13 @@ pub enum Msg {
     PickKind { kind: keymonk.actions.Kind }
     PickApp { index: u64 }
     PickNoApp
+    /// Opens the list of apps a shortcut, or every window key, works in.
+    ChooseWhere
+    Where { mode: Where }
+    /// Adds an app to that list, or takes it out.
+    WhereApp { id: str, name: str }
+    /// A new shortcut for one app.
+    NewIn { id: str, name: str }
     PickProfile { index: u64 }
     PickNoProfile
     /// A profile typed by hand, for when the browser's list can't be read.
@@ -228,6 +239,15 @@ pub struct App {
     /// The person went to System Settings to allow it. Until then nothing asks for the list again by itself,
     /// because macOS puts up a message each time it refuses.
     pub allowing: bool = false
+    /// The app in front, by its id.
+    pub front: str = ""
+    /// The app the panel was opened for, which stays the same until it closes.
+    pub sheet_app: str = ""
+    /// While choosing where something works: the choice, the apps, and the ones that were chosen
+    /// when the list opened, which stay on top.
+    pub place: Where = .Any
+    pub place_apps: Vec<keymonk.store.AppRef> = []
+    pub place_first: Vec<keymonk.store.AppRef> = []
     /// Choosing a browser profile: the app list shows only browsers that have them, and the profiles come next.
     pub for_profile: bool = false
     /// The person's Apple Shortcuts, by name.
@@ -291,13 +311,13 @@ pub fn App.find(a: App, uid: u32) -> Option<u64> {
 /// Every shortcut that can be pressed: the person's own, and the ones on the Windows page while that's on.
 pub fn App.all(a: App) -> Vec<keymonk.store.Shortcut> {
     let out = a.items.clone()
-    if a.set.windows { for s in a.set.moves { out.push(s.clone()) } }
+    if a.set.windows { for s in a.set.moves { let m = s.clone(); m.scope = a.moves_scope(); out.push(m) } }
     out
 }
 
 pub fn App.one(a: App, uid: u32) -> Option<keymonk.store.Shortcut> {
     for s in a.items { if s.uid == uid { return .Some(s.clone()) } }
-    if a.set.windows { for s in a.set.moves { if s.uid == uid { return .Some(s.clone()) } } }
+    if a.set.windows { for s in a.set.moves { if s.uid == uid { let m = s.clone(); m.scope = a.moves_scope(); return .Some(m) } } }
     .None
 }
 
@@ -360,7 +380,7 @@ pub fn matches(query: str, text: str) -> bool {
 
 priv fn haystack(a: App, s: keymonk.store.Shortcut) -> str {
     let group = if s.group.is_empty() { "" } else { match a.set.group(s.group) { .Some(g) => g.title(), .None => "" } }
-    "$group ${s.title()} ${s.action.kind.title()} ${s.action.app} ${s.action.value} ${if s.action.steps.is_empty() { "" } else { s.action.detail() }} ${match s.keys { .Some(c) => c.words(), .None => "" }}"
+    "$group ${s.scope.names()} ${s.title()} ${s.action.kind.title()} ${s.action.app} ${s.action.value} ${if s.action.steps.is_empty() { "" } else { s.action.detail() }} ${match s.keys { .Some(c) => c.words(), .None => "" }}"
 }
 
 pub fn App.shown(a: App) -> Vec<u64> {
@@ -369,12 +389,22 @@ pub fn App.shown(a: App) -> Vec<u64> {
     out
 }
 
-/// The shortcuts the leader panel can run: only ones that are on and allowed.
+/// The shortcuts the leader panel can run: only ones that are on, allowed and work in the app it was
+/// opened for. That app's own come first, and where one shares its key with an everyday shortcut,
+/// only the app's is there.
 pub fn App.sheet_rows(a: App) -> Vec<keymonk.store.Shortcut> {
     let out: Vec<keymonk.store.Shortcut> = []
+    let rest: Vec<keymonk.store.Shortcut> = []
     for s in a.all() {
-        if !a.live(s) { continue }
-        if a.sheet.search { if matches(a.sheet.query, haystack(a, s)) { out.push(s.clone()) } } else if !s.leader.is_empty() && s.group == a.sheet.group { out.push(s.clone()) }
+        if !a.live(s) || !s.scope.fits(a.sheet_app) { continue }
+        if !(if a.sheet.search { matches(a.sheet.query, haystack(a, s)) } else { !s.leader.is_empty() && s.group == a.sheet.group }) { continue }
+        if s.scope.only() { out.push(s.clone()) } else { rest.push(s.clone()) }
+    }
+    let own = out.len()
+    for s in rest {
+        let hidden = false
+        if !a.sheet.search { for i in 0..own { if out[i].leader == s.leader { hidden = true; break } } }
+        if !hidden { out.push(s.clone()) }
     }
     out
 }
@@ -399,12 +429,12 @@ pub fn App.draft_problem(a: App) -> str {
     let p = a.draft.action.problem()
     if !p.is_empty() { return p }
     if a.draft_clash() is .Some(c) { if c.hard { return c.text } }
-    if keymonk.store.leader_clash(a.draft.group, a.draft.leader, a.draft.uid, a.all(), a.set.groups) is .Some(c) { return c.text }
+    if keymonk.store.leader_clash(a.draft.group, a.draft.leader, a.draft.uid, .Some(a.draft.scope.clone()), a.all(), a.set.groups) is .Some(c) { return c.text }
     ""
 }
 
 pub fn App.draft_clash(a: App) -> Option<keymonk.store.Clash> {
-    match a.draft.keys { .Some(c) => keymonk.store.clash(c, a.draft.uid, a.items, a.set, a.system), .None => .None }
+    match a.draft.keys { .Some(c) => keymonk.store.clash(c, a.draft.uid, .Some(a.draft.scope.clone()), a.items, a.set, a.system), .None => .None }
 }
 
 pub fn on(mut a: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -523,6 +553,10 @@ pub fn update(mut a: App, msg: Msg) {
             if a.draft.action.takes_profile() { a.todo.push(Do.ReadProfiles) }
             after_pick(mut a)
         }
+        .ChooseWhere => open_where(mut a),
+        .Where { mode } => { a.place = mode; keep_where(mut a) }
+        .WhereApp { id, name } => toggle_app(mut a, id, name),
+        .NewIn { id, name } => { update(mut a, Msg.New); a.draft.scope = keymonk.store.Scope { apps: [keymonk.store.AppRef { name: name.clone(), id: id.clone() }] } }
         .PickNoApp => { a.draft.action.app = ""; a.draft.action.app_id = ""; a.draft.action.profile = ""; a.draft.action.profile_name = ""; a.pick = .Nothing }
         .PickProfile { index } => {
             if index >= a.profiles.len() { return }
@@ -698,7 +732,7 @@ priv fn open_pick(mut a: App, pick: Pick) {
     a.pick = pick
     a.pick_query = ""
     a.for_profile = false
-    if pick == Pick.App { a.todo.push(Do.ReadApps) }
+    if pick == Pick.App || pick == Pick.Where { a.todo.push(Do.ReadApps) }
     if pick == Pick.Named { a.todo.push(Do.ReadNames) }
     if pick == Pick.Profile { a.todo.push(Do.ReadProfiles) }
     if pick != Pick.Profile && pick != Pick.Group { a.todo.push(Do.Focus { id: "pick" }) }
@@ -931,7 +965,7 @@ pub fn record_key(mut a: App, code: u32, mods: u8, ch: u32) {
     }
     if a.rec is .Move { uid } {
         let .Some(i) = a.move_at(uid) else { return }
-        if keymonk.store.clash(c, uid, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
+        if keymonk.store.clash(c, uid, .Some(a.moves_scope()), a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
         a.set.moves[i].keys = .Some(c)
         a.set.moves[i].cap = cap_for(code, ch)
         caught(mut a)
@@ -939,14 +973,14 @@ pub fn record_key(mut a: App, code: u32, mods: u8, ch: u32) {
         return
     }
     if a.rec == Rec.GroupKeys {
-        if keymonk.store.clash(c, a.group.uid, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
+        if keymonk.store.clash(c, a.group.uid, .None, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
         a.group.keys = .Some(c)
         a.group.cap = cap_for(code, ch)
         caught(mut a)
         return
     }
     let id = if a.rec == Rec.Leader { keymonk.store.LEADER_ID } else { keymonk.store.PAUSE_ID }
-    if keymonk.store.clash(c, id, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
+    if keymonk.store.clash(c, id, .None, a.items, a.set, a.system) is .Some(k) { if k.hard { a.rec_note = k.text; return } }
     if a.rec == Rec.Leader { a.set.leader = .Some(c) } else { a.set.pause = .Some(c) }
     caught(mut a)
     save(mut a)
@@ -967,8 +1001,9 @@ pub fn record_char(mut a: App, ch: u32) {
 
 priv fn record_letter(mut a: App, name: str) {
     if !keymonk.store.leader_ok(name) { a.rec_note = "Pick a letter, a number or a function key."; return }
+    let scope: Option<keymonk.store.Scope> = match a.rec { .MoveLetter { .. } => .Some(a.moves_scope()), .GroupLetter => .None, _ => .Some(a.draft.scope.clone()) }
     let (uid, group) = match a.rec { .MoveLetter { uid: u } => (u, a.group_for_move(u)), .GroupLetter => (a.group.uid, ""), _ => (a.draft.uid, a.draft.group.clone()) }
-    if keymonk.store.leader_clash(group, name, uid, a.all(), a.set.groups) is .Some(c) { a.rec_note = c.text; return }
+    if keymonk.store.leader_clash(group, name, uid, scope, a.all(), a.set.groups) is .Some(c) { a.rec_note = c.text; return }
     if a.rec == Rec.GroupLetter { a.group.key = name.clone(); stop_recording(mut a); return }
     if a.rec is .MoveLetter { uid: _ } {
         if a.move_at(uid) is .Some(i) { a.set.moves[i].leader = name.clone(); a.set.moves[i].group = group }
@@ -1010,7 +1045,7 @@ pub fn App.sheet_groups(a: App) -> Vec<keymonk.store.Group> {
     let out: Vec<keymonk.store.Group> = []
     if a.sheet.search || !a.sheet.group.is_empty() { return out }
     let all = a.all()
-    for g in a.set.groups { for s in all { if s.group == g.key && !s.leader.is_empty() && a.live(s) { out.push(g.clone()); break } } }
+    for g in a.set.groups { for s in all { if s.group == g.key && !s.leader.is_empty() && a.live(s) && s.scope.fits(a.sheet_app) { out.push(g.clone()); break } } }
     out
 }
 
@@ -1060,6 +1095,7 @@ priv fn sheet_letter(mut a: App, name: str) {
     for s in a.sheet_rows() { if s.leader == name { run_from_sheet(mut a, s.uid); return } }
     let shown = keymonk.store.cap_text(name)
     a.sheet.note = "Nothing is on $shown yet."
+    for s in a.all() { if s.scope.only() && s.leader == name && s.group == a.sheet.group && a.live(s) { a.sheet.note = "$shown is only for ${s.scope.names()}." } }
     if a.sheet.group.is_empty() { if a.set.group(name) is .Some(g) { a.sheet.note = "${g.title()} has nothing in it yet." } }
 }
 
@@ -1080,9 +1116,22 @@ pub fn fired(mut a: App, id: u32) {
         a.todo.push(if a.sheet.open && !a.sheet.search && a.sheet.group == g.key { Do.HideSheet } else { Do.ShowGroup { key: g.key.clone() } })
         return
     }
-    let .Some(s) = a.one(id) else { return }
-    if !a.live(s) { return }
+    let .Some(was) = a.one(id) else { return }
+    // Another app may have come to the front since macOS was told about these keys.
+    let .Some(c) = was.keys else { return }
+    let .Some(s) = a.answers(c) else { return }
     a.todo.push(Do.Run { seen: false, action: s.action.clone(), name: s.title() })
+}
+
+/// What these keys do in the app in front: its own shortcut, or else the everyday one.
+pub fn App.answers(a: App, c: keymonk.keys.Chord) -> Option<keymonk.store.Shortcut> {
+    let usual: Option<keymonk.store.Shortcut> = .None
+    for s in a.all() {
+        if s.keys != .Some(c) || !a.live(s) || !s.scope.fits(a.front) { continue }
+        if s.scope.only() { return .Some(s.clone()) }
+        if usual.is_none() { usual = .Some(s.clone()) }
+    }
+    usual
 }
 
 // ---- ideas ----
@@ -1139,9 +1188,9 @@ pub fn import_text(mut a: App, text: str) {
         s.uid = a.next_uid
         a.next_uid += 1u32
         s.on = false
-        if s.keys is .Some(c) { if keymonk.store.clash(c, s.uid, a.items, a.set, a.system) is .Some(k) { if k.hard { s.keys = .None } } }
+        if s.keys is .Some(c) { if keymonk.store.clash(c, s.uid, .Some(s.scope.clone()), a.items, a.set, a.system) is .Some(k) { if k.hard { s.keys = .None } } }
         if !s.group.is_empty() && !bring_group(mut a, s.group, file.settings) { s.leader = ""; s.group = "" }
-        if keymonk.store.leader_clash(s.group, s.leader, s.uid, a.all(), a.set.groups).is_some() { s.leader = ""; s.group = "" }
+        if keymonk.store.leader_clash(s.group, s.leader, s.uid, .Some(s.scope.clone()), a.all(), a.set.groups).is_some() { s.leader = ""; s.group = "" }
         a.items.push(s)
         n += 1
     }
@@ -1151,7 +1200,8 @@ pub fn import_text(mut a: App, text: str) {
     a.say(if n == 1 { "Added 1 shortcut. It's off until you turn it on." } else { "Added $n shortcuts. They're off until you turn them on." }, false)
 }
 
-/// The shortcuts macOS should send to Keymonk now. Second uses of the same keys go to `refused`.
+/// The shortcuts macOS should send to Keymonk now, with this app in front. Keys for other apps aren't
+/// among them, so the app in front gets those as usual. Second uses of the same keys go to `refused`.
 pub fn wanted(a: App, mut refused: Vec<u32>) -> Vec<(u32, keymonk.keys.Chord)> {
     let out: Vec<(u32, keymonk.keys.Chord)> = []
     if a.rec != Rec.Off || a.held { return out }
@@ -1159,11 +1209,21 @@ pub fn wanted(a: App, mut refused: Vec<u32>) -> Vec<(u32, keymonk.keys.Chord)> {
     if a.paused { return out }
     if a.set.leader is .Some(c) { if used(out, c) { refused.push(keymonk.store.LEADER_ID) } else { out.push((keymonk.store.LEADER_ID, c)) } }
     for g in a.set.groups { if g.keys is .Some(c) { if used(out, c) { refused.push(g.uid) } else { out.push((g.uid, c)) } } }
+    let ours = out.len()
+    let can: Vec<keymonk.store.Shortcut> = []
     for s in a.all() {
         let .Some(c) = s.keys else { continue }
         if !a.live(s) || !c.problem().is_empty() { continue }
-        if used(out, c) { refused.push(s.uid) } else { out.push((s.uid, c)) }
+        let taken = false
+        for i in 0..ours { let (_, k) = out[i]; if k == c { taken = true } }
+        for x in can { if x.keys == s.keys && x.scope.meets(s.scope) { taken = true } }
+        if taken { refused.push(s.uid) } else { can.push(s.clone()) }
     }
+    // The app's own shortcuts first; an everyday one on the same keys waits for another app.
+    for own in [true, false] { for s in can {
+        if s.scope.only() != own || !s.scope.fits(a.front) { continue }
+        if s.keys is .Some(c) { if !used(out, c) { out.push((s.uid, c)) } }
+    } }
     out
 }
 

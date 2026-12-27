@@ -22,7 +22,7 @@ priv fn new_group(mut a: App) {
     if a.group_for == GroupFor.Moves {
         a.group.name = "Windows"
         a.group.icon = "app-window"
-        if keymonk.store.leader_clash("", "w", 0u32, a.all(), a.set.groups).is_none() { a.group.key = "w" }
+        if keymonk.store.leader_clash("", "w", 0u32, .None, a.all(), a.set.groups).is_none() { a.group.key = "w" }
     }
     a.pick = .Nothing
     a.tried = false
@@ -42,7 +42,7 @@ pub fn App.group_home(a: App) -> Page { match a.group_for { .Draft => a.from, .M
 /// What stops the group from being saved, or "".
 pub fn App.group_problem(a: App) -> str {
     if a.group.key.is_empty() { return "Pick the key that opens this group." }
-    if keymonk.store.leader_clash("", a.group.key, a.group.uid, a.all(), a.set.groups) is .Some(k) { return k.text }
+    if keymonk.store.leader_clash("", a.group.key, a.group.uid, .None, a.all(), a.set.groups) is .Some(k) { return k.text }
     ""
 }
 
@@ -89,7 +89,7 @@ priv fn undo_group(mut a: App) {
     let GoneGroup { group, at, keys } = move x
     let t = group.title()
     // Its key may have been taken since.
-    if keymonk.store.leader_clash("", group.key, group.uid, a.all(), a.set.groups).is_some() { a.say("${keymonk.store.cap_text(group.key)} is used for something else now, so \"$t\" can't come back.", true); return }
+    if keymonk.store.leader_clash("", group.key, group.uid, .None, a.all(), a.set.groups).is_some() { a.say("${keymonk.store.cap_text(group.key)} is used for something else now, so \"$t\" can't come back.", true); return }
     let key = group.key.clone()
     if at < a.set.groups.len() { let _ = try a.set.groups.insert(at, group) } else { a.set.groups.push(group) }
     for (uid, letter) in keys {
@@ -105,10 +105,10 @@ priv fn undo_group(mut a: App) {
 priv fn bring_group(mut a: App, key: str, from: keymonk.store.Settings) -> bool {
     if a.set.group(key).is_some() { return true }
     let .Some(g) = from.group(key) else { return false }
-    if keymonk.store.leader_clash("", key, 0u32, a.all(), a.set.groups).is_some() { return false }
+    if keymonk.store.leader_clash("", key, 0u32, .None, a.all(), a.set.groups).is_some() { return false }
     g.uid = a.next_uid
     a.next_uid += 1u32
-    if g.keys is .Some(c) { if keymonk.store.clash(c, g.uid, a.items, a.set, a.system) is .Some(k) { if k.hard { g.keys = .None; g.cap = "" } } }
+    if g.keys is .Some(c) { if keymonk.store.clash(c, g.uid, .None, a.items, a.set, a.system) is .Some(k) { if k.hard { g.keys = .None; g.cap = "" } } }
     a.set.groups.push(g)
     true
 }
@@ -138,7 +138,7 @@ priv fn put_moves_in(mut a: App, group: str) {
     for i in 0..a.set.moves.len() {
         if !any && !group.is_empty() {
             let letter = usual_letter(a.set.moves[i])
-            if keymonk.store.leader_clash(group, letter, a.set.moves[i].uid, a.all(), a.set.groups).is_none() { a.set.moves[i].leader = letter }
+            if keymonk.store.leader_clash(group, letter, a.set.moves[i].uid, .Some(a.moves_scope()), a.all(), a.set.groups).is_none() { a.set.moves[i].leader = letter }
         }
         if any && group.is_empty() && untouched { a.set.moves[i].leader = "" }
         a.set.moves[i].group = if a.set.moves[i].leader.is_empty() { "" } else { group.clone() }

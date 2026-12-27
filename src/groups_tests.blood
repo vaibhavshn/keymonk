@@ -90,7 +90,7 @@ test "a group's own shortcut opens the panel inside it" {
     fired(mut a, 40u32)
     assert wants(a, "hide")
     // Nothing else can have those keys.
-    assert keymonk.store.clash(keymonk.keys.parse("ctrl+alt+g").unwrap_or(keymonk.store.default_leader()), 0u32, a.items, a.set, []) is .Some(_)
+    assert keymonk.store.clash(keymonk.keys.parse("ctrl+alt+g").unwrap_or(keymonk.store.default_leader()), 0u32, .None, a.items, a.set, []) is .Some(_)
 }
 
 test "making a group: it needs a free key" {

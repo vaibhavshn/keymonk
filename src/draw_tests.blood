@@ -27,7 +27,7 @@ test "draws first launch and every page of it" {
 
 test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "removed", "runlist", "update", "update-light", "toast", "badtoast"] { draws(v) } }
 
-test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "groupleader", "groupleader-light", "group", "groupnew", "groupkey", "grouppick", "groupedit", "groupwindows", "grouplist", "groupgone", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
+test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "groupleader", "groupleader-light", "group", "perapp", "perapp-light", "appsleader", "appsedit", "appswhere", "appswhere-light", "appsexcept", "appsany", "appsgone", "appswindows", "appsskip", "appsnew", "groupnew", "groupkey", "grouppick", "groupedit", "groupwindows", "grouplist", "groupgone", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws every page beside the glass sidebar" {
     for v in ["glass", "glass-light", "wide", "wide-light"] { draws(v) }
@@ -227,7 +227,7 @@ test "the panel shows groups, and a click opens one" {
     let y = SHEET_AIR + SHEET_TOP + 7.0 + 4.0 * SHEET_ROW + SHEET_SPLIT + SHEET_ROW / 2.0
     for i in [ui.Input.Move { x: SHEET_AIR + 120.0, y }, ui.Input.Down { x: SHEET_AIR + 120.0, y }, ui.Input.Up { x: SHEET_AIR + 120.0, y }] { scene.input_with(mut a, i, draw_sheet, on) }
     assert a.sheet.group == "g" && a.sheet_rows().len() == 3 && sheet_height(a) < h - SHEET_AIR * 2.0
-    for name in ["sheetgroup", "sheetstay", "sheetall"] { let b = demo(name); scene.invalidate(); let _ = scene.step_with(b, mut host, ui.OutlineText {}, draw_sheet) }
+    for name in ["sheetgroup", "sheetstay", "sheetall", "sheetapps", "sheetzed", "sheetother"] { let b = demo(name); scene.invalidate(); let _ = scene.step_with(b, mut host, ui.OutlineText {}, draw_sheet) }
     scene.close()
 }
 

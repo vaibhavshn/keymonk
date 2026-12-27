@@ -36,7 +36,10 @@ keymonk                   start it, or open keymonk.app
 """
 
 /// Keymonk's shortcuts as macOS knows them, so they can be taken back.
-pub struct Keys { pub handles: Vec<u64> = [] }
+pub struct Keys { pub held: Vec<Held> = [] }
+
+@derive(Copy)
+pub struct Held { pub id: u32, pub keys: keymonk.keys.Chord, pub handle: u64 }
 
 /// What the loop keeps besides the state.
 pub struct Desk {
@@ -291,7 +294,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         a.dirty = false
         if !sh.is_open() { break }
     }
-    for h in desk.keys.handles { keymonk.mac.unregister(h) }
+    for h in desk.keys.held { keymonk.mac.unregister(h.handle) }
     stop(move desk)
     scene.close()
     sheet_scene.close()
@@ -372,7 +375,7 @@ priv fn refresh_state(mut a: App) needs { keymonk.mac.Objc, keymonk.mac.Press, k
 
 // ---- events ----
 
-priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { ui.WindowHost, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
+priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { keymonk.mac.Carbon, ui.WindowHost, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let k = e.kind
     if k == ui.engine.EV_QUIT {
         // The red button only closes the window; Quit, in either menu, ends Keymonk.
@@ -386,7 +389,12 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
         return
     }
     if k == 19u32 { desk.show_window = true; return }
-    if k == keymonk.mac.EV_KEY_FIRED { if e.a > 0i32 { fired(mut a, e.a.to_u32()) }; return }
+    if k == keymonk.mac.EV_KEY_FIRED { if e.a > 0i32 { a.front = keymonk.mac.front_app(); fired(mut a, e.a.to_u32()) }; return }
+    if k == keymonk.mac.EV_FRONT_CHANGED {
+        let now = keymonk.mac.front_app()
+        if now != a.front { a.front = now; switch_keys(mut a, mut desk) }
+        return
+    }
     if k == keymonk.mac.EV_LOOK_CHANGED { desk.look = true; return }
     if k == keymonk.mac.EV_MENU_PICK {
         match e.a.to_i64() {
@@ -501,8 +509,8 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                     }
                     perform(mut a, mut desk, action, name)
                 }
-                .ShowSheet => { a.sheet = Sheet {}; desk.show_sheet = true }
-                .ShowGroup { key } => if desk.sheet && a.sheet.open { a.sheet = Sheet { open: true, group: key } } else { a.sheet = Sheet { group: key }; desk.show_sheet = true },
+                .ShowSheet => { a.sheet_app = a.front.clone(); a.sheet = Sheet {}; desk.show_sheet = true }
+                .ShowGroup { key } => if desk.sheet && a.sheet.open { a.sheet = Sheet { open: true, group: key } } else { a.sheet_app = a.front.clone(); a.sheet = Sheet { group: key }; desk.show_sheet = true },
                 .HideSheet => { a.sheet.open = false; desk.hide_sheet = true }
                 .ChooseValue => if choose(false, a) is .Some(p) { a.draft.action.value = short_path(p, a.home) },
                 .ChooseFolder => if choose(true, a) is .Some(p) { a.draft.action.folder = short_path(p, a.home) },
@@ -836,21 +844,42 @@ priv fn press_when_ready(mut a: App, mut desk: Desk) needs { keymonk.mac.Objc, k
 
 /// Hands macOS the shortcuts that should work right now, and takes back all others.
 priv fn register(mut a: App, mut desk: Desk) needs { keymonk.mac.Carbon, keymonk.mac.Objc } {
-    for h in desk.keys.handles { keymonk.mac.unregister(h) }
-    desk.keys.handles.clear()
+    for h in desk.keys.held { keymonk.mac.unregister(h.handle) }
+    desk.keys.held.clear()
     a.refused.clear()
+    a.front = keymonk.mac.front_app()
     keymonk.mac.show_paused(desk.bar, a.paused)
     // Command Q, H, M and W belong to the menu, which would act on them before the recorder sees them.
     let quiet = a.rec != Rec.Off || a.held
     if quiet && desk.menu.is_empty() { desk.menu = keymonk.mac.silence_menu() }
     if !quiet && !desk.menu.is_empty() { keymonk.mac.restore_menu(desk.menu); desk.menu.clear() }
+    switch_keys(mut a, mut desk)
+}
+
+/// Gives macOS the keys that work with the app that's in front now, and takes back the ones that don't.
+/// Keys that stay are left alone, so none of them stops working for a moment.
+priv fn switch_keys(mut a: App, mut desk: Desk) needs { keymonk.mac.Carbon } {
     let twice: Vec<u32> = []
     let list = wanted(a, mut twice)
-    a.refused.append_move(move twice)
-    for (id, c) in list {
-        let (status, handle) = keymonk.mac.register(c, id)
-        if status == 0i32 { desk.keys.handles.push(handle) } else { a.refused.push(id) }
+    let stay: Vec<Held> = []
+    for h in desk.keys.held {
+        let still = false
+        for (id, c) in list { if id == h.id && c == h.keys { still = true; break } }
+        if still { stay.push(h) } else { keymonk.mac.unregister(h.handle) }
     }
+    // What macOS refused for another app is only tried again there, so it's remembered until then.
+    let refused = twice
+    for id in a.refused { let tried = refused.contains(id); for (x, _) in list { if x == id { tried = true; break } }; if !tried { refused.push(id) } }
+    for (id, c) in list {
+        let have = false
+        for h in stay { if h.id == id { have = true; break } }
+        if have { continue }
+        let (status, handle) = keymonk.mac.register(c, id)
+        if status == 0i32 { stay.push(Held { id, keys: c, handle }) } else { refused.push(id) }
+    }
+    desk.keys.held = stay
+    a.refused = refused
+    if desk.shown { a.dirty = true }
 }
 
 // ---- the shortcuts file ----

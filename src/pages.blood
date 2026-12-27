@@ -84,7 +84,12 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             }
             if w < 420.0 { v.row("lead2", ui.Box { w: .Fill, h: px(32.0), align: .Center, gap: 10.0 }) { mut v => tx(mut v, "a", "in", c(t.faint), FONT, ui.FACE_REGULAR); group_button(a, t, mut v, "group", s.group, "No group", std.num.min(190.0, w - 24.0)) } }
             if a.rec == Rec.Letter && !a.rec_note.is_empty() { note(t, mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
-            else if a.rec != Rec.Letter { if keymonk.store.leader_clash(s.group, s.leader, s.uid, a.all(), a.set.groups) is .Some(k) { note(t, mut v, "lc", "triangle-alert", k.text, t.bad, w) } }
+            else if a.rec != Rec.Letter { if keymonk.store.leader_clash(s.group, s.leader, s.uid, .Some(s.scope.clone()), a.all(), a.set.groups) is .Some(k) { note(t, mut v, "lc", "triangle-alert", k.text, t.bad, w) } }
+        }
+        v.col("where", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            heading(t, mut v, "h", "Works in")
+            chooser(a, t, mut v, "c", s.scope.words(), "", w, Msg.ChooseWhere) { mut v => app_stack(a, t, mut v, s.scope.apps) }
+            if s.scope.only() && gone_apps(a, s.scope) is .Some(said) { note(t, mut v, "gone", "info", said, t.dim, w) }
         }
         // What to do.
         do_form(a, t, mut v, w)
@@ -240,18 +245,36 @@ priv fn app_face(a: App, t: Theme, mut v: ui.View<Msg>, key: str, id: str, size:
     }
 }
 
+/// The icons of up to three apps in a row, or a plain one for every app.
+priv fn app_stack(a: App, t: Theme, mut v: ui.View<Msg>, apps: Vec<keymonk.store.AppRef>) {
+    v.row("apps", ui.Box { w: .Hug, align: .Center, gap: 3.0 }) { mut v =>
+        if apps.is_empty() { v.row("i", ui.Box { w: px(20.0), h: px(20.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "app-window", 15.0, c(t.dim)) } }
+        for i in 0..std.num.min(apps.len(), 3u64) { v.row_at("a", i, ui.Box { w: .Hug }) { mut v => app_face(a, t, mut v, "f", apps[i].id, 20.0) } }
+    }
+}
+
+priv fn gone_apps(a: App, s: keymonk.store.Scope) -> Option<str> {
+    let left: Vec<keymonk.store.AppRef> = []
+    for x in s.apps { if a.missing(x.id) { left.push(x.clone()) } }
+    if left.is_empty() { return .None }
+    let n = left.len()
+    .Some("${(keymonk.store.Scope { apps: left }).names()} ${if n == 1 { "isn't" } else { "aren't" }} on this Mac.")
+}
+
 // ---- choosing an action, an app or a profile ----
 
 priv fn pick_page(a: App, t: Theme, mut v: ui.View<Msg>) {
-    let title = match a.pick { .Action => if a.step.is_some() { "What should this step do?" } else if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, .Named => "Choose an Apple Shortcut", .Group => "Choose a group", _ => "Choose a profile" }
-    head(a, t, mut v, title, true, 230.0) { mut v =>
+    let title = match a.pick { .Action => if a.step.is_some() { "What should this step do?" } else if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, .Named => "Choose an Apple Shortcut", .Group => "Choose a group", .Where => if a.where_moves() { "Leave alone" } else { "Works in" }, _ => "Choose a profile" }
+    head(a, t, mut v, title, true, if a.pick == Pick.Where { 290.0 } else { 230.0 }) { mut v =>
         if a.pick != Pick.Profile && a.pick != Pick.Group { search_field(t, mut v, "pick", "Search", a.pick_query, std.num.clamp(main_w(a) - 330.0, 120.0, 190.0), BUTTON_H, Msg.PickQuery { text: "" }, { move s => Msg.PickQuery { text: s } }) }
+        if a.pick == Pick.Where { button(t, mut v, "done", "Done", "", Look.Main, Msg.Back) }
     }
     match a.pick {
         .Action => action_list(a, t, mut v),
         .App => app_list(a, t, mut v),
         .Named => named_list(a, t, mut v),
         .Group => group_list(a, t, mut v),
+        .Where => where_list(a, t, mut v),
         _ => profile_list(a, t, mut v),
     }
 }
@@ -341,6 +364,47 @@ priv fn app_list(a: App, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
+/// Where something works: a choice of three above the apps, and a tick for each app chosen.
+priv fn where_list(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let w = main_w(a) - 32.0
+    let moves = a.where_moves()
+    v.col("choice", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { left: 24.0, right: 24.0, bottom: 10.0 } }) { mut v =>
+        if !moves {
+            choice(t, mut v, "mode", ["Any app", "Only in", "Except in"], match a.place { .Any => "Any app", .Only => "Only in", .Except => "Except in" }, std.num.min(300.0, w - 16.0), { x => Msg.Where { mode: match x { "Only in" => Where.Only, "Except in" => Where.Except, _ => Where.Any } } })
+        }
+        let some = !a.place_apps.is_empty()
+        let said = if moves { "The window keys do nothing in the apps you tick, so those apps get the keys." }
+            else { match a.place {
+                .Any => "It works whatever is in front. Tick an app to keep it for that one.",
+                .Only => if some { "It works while one of these apps is in front, and goes before an everyday shortcut on the same keys." } else { "Tick the apps it should work in. Until then it works everywhere." },
+                .Except => if some { "It works everywhere else. In these apps the keys do what they usually do there." } else { "Tick the apps it should leave alone." },
+            } }
+        para(mut v, "p", said, c(t.dim), 12.0, ui.FACE_REGULAR, w - 16.0)
+    }
+    v.scroll("apps", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, right: 16.0, top: 0.0, bottom: 20.0 }, gap: 1.0 }) { mut v =>
+        let picked = keymonk.store.Scope { apps: if a.place == Where.Any { [] } else { a.place_apps.clone() } }
+        let rows = a.where_rows()
+        for i in 0..rows.len() {
+            let x = rows[i]
+            let on = picked.has(x.id)
+            let st = v.style(ui.Style { radius: 8.0, hover_bg: .Some(ov(t, 0.045)), pressed_bg: .Some(ov(t, 0.09)) })
+            v.row_at("app", i, ui.Box { w: .Fill, h: px(34.0), align: .Center, gap: 10.0, style: st, pad: ui.Insets { left: 8.0, right: 10.0 } }) { mut v =>
+                v.on_click(Msg.WhereApp { id: x.id.clone(), name: x.name.clone() })
+                tick(t, mut v, "tick", on)
+                app_face(a, t, mut v, "f", x.id, 22.0)
+                v.row("t", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    txf(mut v, "n", x.title(), c(t.text), FONT, ui.FACE_MEDIUM, w - 190.0)
+                    if a.missing(x.id) { tx(mut v, "m", "not installed", c(t.faint), 11.0, ui.FACE_REGULAR) }
+                }
+            }
+        }
+        if rows.is_empty() {
+            if a.apps.is_empty() { v.row("wait", ui.Box { w: .Fill, h: px(120.0), align: .Center, justify: .Center }) { mut v => tx(mut v, "t", if a.apps_read { "No apps found in the Applications folders" } else { "Looking for apps" }, c(t.dim), FONT, ui.FACE_REGULAR) } }
+            else { nothing_found(a, t, mut v) }
+        }
+    }
+}
+
 /// The person's Apple Shortcuts, as the Shortcuts app names them.
 priv fn named_list(a: App, t: Theme, mut v: ui.View<Msg>) {
     let w = main_w(a) - 32.0
@@ -424,11 +488,14 @@ priv fn windows_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     head(a, t, mut v, "Windows", false, if a.set.moves_changed() { 130.0 } else { 0.0 }) { mut v => if a.set.moves_changed() { button(t, mut v, "usual", "Use the usual keys", "", Look.Plain, Msg.UsualMoves) } }
     body(a, mut v, "windows", 620.0, 16.0) { mut v, w =>
         panel(t, mut v, "switch") { mut v =>
-            set_row(t, mut v, "on", "Move windows with the keyboard", if on { "These keys move the window in front, in any app." } else { "Off. The keys below do nothing, and other apps can use them." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", "Move windows with the keyboard", on, Msg.Windows) }
+            set_row(t, mut v, "on", "Move windows with the keyboard", if on { "These keys move the window in front." } else { "Off. The keys below do nothing, and other apps can use them." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", "Move windows with the keyboard", on, Msg.Windows) }
             if on {
                 hairline(t, mut v, "l")
                 let g = a.moves_group()
                 set_row(t, mut v, "lead", "After the leader", if g.is_empty() { "Put them in a group to press two keys, like W then H for the left half. Each one gets a letter you can change." } else { "Press the leader, ${keymonk.store.cap_text(g)}, then the key in the last column." }, w - 2.0, 150.0) { mut v => group_button(a, t, mut v, "g", g, "No group", 150.0) }
+                hairline(t, mut v, "l2")
+                let skip = a.moves_scope()
+                set_row(t, mut v, "skip", "Leave some apps alone", if skip.apps.is_empty() { "For a game or a terminal that needs these keys itself." } else { "These keys do nothing in ${skip.names()}." }, w - 2.0, 150.0) { mut v => skip_button(a, t, mut v, skip.apps) }
             }
         }
         if on && !a.may_move {
@@ -466,6 +533,16 @@ priv fn windows_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn skip_button(a: App, t: Theme, mut v: ui.View<Msg>, apps: Vec<keymonk.store.AppRef>) {
+    let st = v.style(ui.Style { bg: .Some(c(t.raised)), hover_bg: .Some(mix(t.raised, t.text, 0.03)), pressed_bg: .Some(mix(t.raised, t.text, 0.07)), radius: 8.0, border_w: 1.0, border: .Some(c(t.edge)) })
+    v.row("skip", ui.Box { w: px(150.0), h: px(32.0), align: .Center, gap: 7.0, style: st, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
+        v.on_click(Msg.ChooseWhere)
+        if apps.len() == 1 { app_face(a, t, mut v, "f", apps[0].id, 18.0) }
+        v.row("n", ui.Box { w: .Fill }) { mut v => txf(mut v, "t", if apps.is_empty() { "None" } else if apps.len() == 1 { apps[0].title() } else { "${apps.len()} apps" }, if apps.is_empty() { c(t.dim) } else { c(t.text) }, FONT, ui.FACE_REGULAR, if apps.len() == 1 { 78.0 } else { 104.0 }) }
+        icon(mut v, "c", "chevrons-up-down", 13.0, c(t.faint))
+    }
+}
+
 priv fn numbered(list: Vec<keymonk.windows.Group>) -> Vec<(u64, keymonk.windows.Group)> {
     let out: Vec<(u64, keymonk.windows.Group)> = []
     for g in list { out.push((out.len(), keymonk.windows.Group { title: g.title.clone(), places: g.places.clone() })) }
@@ -499,8 +576,8 @@ priv fn move_row(a: App, t: Theme, mut v: ui.View<Msg>, s: keymonk.store.Shortcu
 
 /// Why a window key can't work as it is: one of the person's own shortcuts, or macOS, has it.
 priv fn clash_of(a: App, s: keymonk.store.Shortcut, all: Vec<keymonk.store.Shortcut>) -> Option<str> {
-    if s.keys is .Some(k) { if keymonk.store.clash(k, s.uid, a.items, a.set, a.system) is .Some(x) { return .Some(x.text) } }
-    if keymonk.store.leader_clash(s.group, s.leader, s.uid, all, a.set.groups) is .Some(x) { return .Some(x.text) }
+    if s.keys is .Some(k) { if keymonk.store.clash(k, s.uid, .Some(a.moves_scope()), a.items, a.set, a.system) is .Some(x) { return .Some(x.text) } }
+    if keymonk.store.leader_clash(s.group, s.leader, s.uid, .Some(a.moves_scope()), all, a.set.groups) is .Some(x) { return .Some(x.text) }
     .None
 }
 
@@ -546,7 +623,7 @@ priv fn leader_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             recorder(a, t, mut v, "rec", .Leader, match a.set.leader { .Some(l) => l.caps(), .None => [] }, "Click, then press the keys", "Press the keys you want", w, true, true)
             if a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
             if a.refused.contains(keymonk.store.LEADER_ID) { note(t, mut v, "no", "triangle-alert", "Another app is using these keys, so the leader doesn't work yet. Pick others.", t.bad, w) }
-            else if a.set.leader is .Some(l) { if keymonk.store.clash(l, keymonk.store.LEADER_ID, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, t.warn, w) } }
+            else if a.set.leader is .Some(l) { if keymonk.store.clash(l, keymonk.store.LEADER_ID, .None, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, t.warn, w) } }
         }
         let all = a.all()
         v.col("l", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
@@ -586,7 +663,12 @@ priv fn leader_rows(a: App, t: Theme, mut v: ui.View<Msg>, all: Vec<keymonk.stor
                 v.on_click(if s.moves() { Msg.Go { page: .Windows } } else { Msg.Edit { uid: s.uid } })
                 v.row("c", ui.Box { w: px(30.0), justify: .Center }) { mut v => keycaps(t, mut v, "k", letter_caps(s.leader), false, !a.live(s)) }
                 face(a, mut v, "f", s.action, 20.0, !a.live(s))
-                txf(mut v, "n", s.title(), if a.live(s) { c(t.text) } else { c(t.faint) }, FONT, ui.FACE_MEDIUM, w - 120.0)
+                txf(mut v, "n", s.title(), if a.live(s) { c(t.text) } else { c(t.faint) }, FONT, ui.FACE_MEDIUM, w - (if s.scope.apps.is_empty() { 120.0 } else { 290.0 }))
+                if !s.scope.apps.is_empty() {
+                    v.spacer("s", .Fill, px(1.0))
+                    txf(mut v, "w", if s.scope.except { "not in ${s.scope.names()}" } else { s.scope.names() }, c(t.faint), 11.0, ui.FACE_REGULAR, 130.0)
+                    if s.scope.only() { app_face(a, t, mut v, "app", s.scope.apps[0].id, 16.0) }
+                }
             }
         }
     }
@@ -661,7 +743,7 @@ priv fn group_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             recorder(a, t, mut v, "rec", .GroupKeys, group_caps(g), "Optional. Click, then press the keys", "Press the keys you want", w, true, true)
             if a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
             if !fresh && a.refused.contains(g.uid) { note(t, mut v, "no", "triangle-alert", "Another app is using these keys. Pick others.", t.bad, w) }
-            else if g.keys is .Some(l) { if keymonk.store.clash(l, g.uid, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) } }
+            else if g.keys is .Some(l) { if keymonk.store.clash(l, g.uid, .None, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) } }
         }
         if !fresh {
             v.row("del", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
@@ -880,9 +962,21 @@ pub fn sheet_height(a: App) -> f32 {
     let n = a.sheet_rows().len()
     if a.sheet.search { return SHEET_TOP + std.num.max(1.0, std.num.min(n, 9u64).to_f32()) * 36.0 + 13.0 }
     let groups = a.sheet_groups().len()
-    let lines = (n + 1) / 2 + (groups + 1) / 2
-    SHEET_TOP + std.num.max(1.0, std.num.min(lines, 14u64).to_f32()) * SHEET_ROW + 13.0 + if n > 0 && groups > 0 { SHEET_SPLIT } else { 0.0 }
+    let own = own_rows(a.sheet_rows())
+    let lines = (own + 1) / 2 + (n - own + 1) / 2 + (groups + 1) / 2
+    let parts = (if own > 0 { 1u64 } else { 0 }) + (if n > own { 1u64 } else { 0 }) + (if groups > 0 { 1u64 } else { 0 })
+    SHEET_TOP + std.num.max(1.0, std.num.min(lines, 14u64).to_f32()) * SHEET_ROW + 13.0 + (if parts > 1 { (parts - 1).to_f32() * SHEET_SPLIT } else { 0.0 }) + if own > 0 { SHEET_APP } else { 0.0 }
 }
+
+/// How many of these are the front app's own; they come first.
+priv fn own_rows(rows: Vec<keymonk.store.Shortcut>) -> u64 {
+    let n: u64 = 0
+    for s in rows { if s.scope.only() { n += 1 } }
+    n
+}
+
+/// The line that names the app in front, above its shortcuts.
+const SHEET_APP: f32 = 26.0
 
 /// The line between the shortcuts and the groups, with the space around it.
 const SHEET_SPLIT: f32 = 13.0
@@ -946,25 +1040,39 @@ priv fn hint(t: Theme, mut v: ui.View<Msg>, key: str, cap: str, word: str) {
     v.row(key, ui.Box { w: .Hug, align: .Center, gap: 6.0 }) { mut v => keycap(t, mut v, 0, cap, false, true); tx(mut v, "t", word, c(t.faint), 11.0, ui.FACE_REGULAR) }
 }
 
-priv fn sheet_keys(a: App, t: Theme, mut v: ui.View<Msg>, rows: Vec<keymonk.store.Shortcut>) {
-    let col_w = (SHEET_W - 22.0) / 2.0
-    v.scroll("keys", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, top: 6.0, bottom: 6.0 } }) { mut v =>
-        let half = (rows.len() + 1) / 2
-        for r in 0..half {
-            v.row_ix(r, ui.Box { w: .Fill, h: px(SHEET_ROW), gap: 4.0 }) { mut v =>
-                for i in [r, r + half] {
-                    if i >= rows.len() { v.spacer("e", px(col_w), px(1.0)); continue }
-                    let s = rows[i]
-                    let st = v.style(ui.Style { radius: 8.0, bg: .Some(if a.sheet.ran == s.uid { c(t.chosen) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, 0.06)), pressed_bg: .Some(ov(t, 0.1)) })
-                    v.row_at("s", i, ui.Box { w: px(col_w), h: .Fill, align: .Center, gap: 11.0, style: st, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
-                        v.on_click(Msg.Sheet { uid: s.uid })
-                        v.row("k", ui.Box { w: px(24.0), justify: .Center }) { mut v => keycaps(t, mut v, "c", letter_caps(s.leader), false, false) }
-                        face(a, mut v, "f", s.action, 20.0, false)
-                        txf(mut v, "n", s.title(), c(t.text), FONT, ui.FACE_REGULAR, col_w - 86.0)
-                    }
+/// Shortcuts `from` up to `to`, in two columns that read downwards.
+priv fn sheet_grid(a: App, t: Theme, mut v: ui.View<Msg>, rows: Vec<keymonk.store.Shortcut>, from: u64, to: u64, col_w: f32) {
+    let half = (to - from + 1) / 2
+    for r in 0..half {
+        v.row_ix(r, ui.Box { w: .Fill, h: px(SHEET_ROW), gap: 4.0 }) { mut v =>
+            for i in [from + r, from + r + half] {
+                if i >= to { v.spacer("e", px(col_w), px(1.0)); continue }
+                let s = rows[i]
+                let st = v.style(ui.Style { radius: 8.0, bg: .Some(if a.sheet.ran == s.uid { c(t.chosen) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, 0.06)), pressed_bg: .Some(ov(t, 0.1)) })
+                v.row_at("s", i, ui.Box { w: px(col_w), h: .Fill, align: .Center, gap: 11.0, style: st, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
+                    v.on_click(Msg.Sheet { uid: s.uid })
+                    v.row("k", ui.Box { w: px(24.0), justify: .Center }) { mut v => keycaps(t, mut v, "c", letter_caps(s.leader), false, false) }
+                    face(a, mut v, "f", s.action, 20.0, false)
+                    txf(mut v, "n", s.title(), c(t.text), FONT, ui.FACE_REGULAR, col_w - 86.0)
                 }
             }
         }
+    }
+}
+
+priv fn sheet_keys(a: App, t: Theme, mut v: ui.View<Msg>, rows: Vec<keymonk.store.Shortcut>) {
+    let col_w = (SHEET_W - 22.0) / 2.0
+    v.scroll("keys", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 8.0, right: 8.0, top: 6.0, bottom: 6.0 } }) { mut v =>
+        let own = own_rows(rows)
+        if own > 0 {
+            v.row("app", ui.Box { w: .Fill, h: px(SHEET_APP), align: .Center, gap: 7.0, pad: ui.Insets { left: 12.0, right: 9.0 } }) { mut v =>
+                app_face(a, t, mut v, "f", a.sheet_app, 16.0)
+                txf(mut v, "n", a.sheet_app_name(), c(t.dim), 11.0, ui.FACE_SEMIBOLD, SHEET_W - 80.0)
+            }
+            v.col("own", ui.Box { w: .Fill }) { mut v => sheet_grid(a, t, mut v, rows, 0, own, col_w) }
+            if own < rows.len() { v.row("split-app", ui.Box { w: .Fill, h: px(SHEET_SPLIT), align: .Center, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => hairline(t, mut v, "l") } }
+        }
+        v.col("all", ui.Box { w: .Fill }) { mut v => sheet_grid(a, t, mut v, rows, own, rows.len(), col_w) }
         let groups = a.sheet_groups()
         if groups.is_empty() { return }
         if !rows.is_empty() { v.row("split", ui.Box { w: .Fill, h: px(SHEET_SPLIT), align: .Center, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => hairline(t, mut v, "l") } }

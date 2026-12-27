@@ -158,7 +158,8 @@ pub fn find_apps(home: str) -> Vec<AppEntry> needs { std.sys.Fs, keymonk.mac.Obj
 /// aren't called missing.
 pub fn add_used(mut a: App) needs { keymonk.mac.Objc } {
     let used: Vec<str> = []
-    for s in a.items { used.push(s.action.app_id.clone()); for x in s.action.steps { used.push(x.app_id.clone()) } }
+    for s in a.items { used.push(s.action.app_id.clone()); for x in s.action.steps { used.push(x.app_id.clone()) }; for x in s.scope.apps { used.push(x.id.clone()) } }
+    for x in a.set.moves_skip { used.push(x.id.clone()) }
     for id in used {
         if id.is_empty() { continue }
         let have = false
@@ -169,6 +170,7 @@ pub fn add_used(mut a: App) needs { keymonk.mac.Objc } {
         let file = keymonk.actions.last_part(path)
         a.apps.push(AppEntry { name: if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file }, id: id.clone(), path })
     }
+    name_apps(mut a)
 }
 
 priv fn scan(dir: str, depth: u64, mut out: Vec<AppEntry>) needs { std.sys.Fs, keymonk.mac.Objc } {

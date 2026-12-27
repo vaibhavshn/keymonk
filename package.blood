@@ -18,9 +18,9 @@ Package {
             "objc_*", "sel_registerName", "class_addMethod", "class_addIvar",
             "class_getInstanceVariable", "object_setIvar", "object_getIvar",
             // Keymonk's own callbacks.
-            "keymonk_on_key", "keymonk_on_menu", "keymonk_on_note", "keymonk_live_cb",
+            "keymonk_on_key", "keymonk_on_menu", "keymonk_on_note", "keymonk_on_front", "keymonk_live_cb",
             // Classes and selectors.
-            "NSWorkspace", "sharedWorkspace", "frontmostApplication", "bundleIdentifier", "hide", "isHidden",
+            "NSWorkspace", "sharedWorkspace", "notificationCenter", "frontmostApplication", "bundleIdentifier", "hide", "isHidden",
             "terminate", "NSRunningApplication", "runningApplicationsWithBundleIdentifier:", "count", "objectAtIndex:",
             "NSBundle", "bundleWithPath:", "mainBundle", "bundlePath",
             "NSString", "stringWithUTF8String:", "UTF8String",

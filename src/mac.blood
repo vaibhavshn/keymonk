@@ -211,6 +211,7 @@ pub extern service Objc {
     @target(os = "macos") @objc_class("NSObject") fn object_class() -> Obj
     @target(os = "macos") @objc_class("NSDistributedNotificationCenter") fn notes_class() -> Obj
     @target(os = "macos") @objc("defaultCenter") fn notes(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("notificationCenter") fn ws_notes(ws: Obj) -> Option<Obj>
     @target(os = "macos") @objc("addObserver:selector:name:object:") fn observe(center: Obj, who: Obj, call: Sel, name: Obj, from: u64)
 
     @target(os = "macos") @objc("windows") fn windows(app: Obj) -> Option<Obj>
@@ -276,17 +277,19 @@ pub extern service Objc {
     @target(os = "macos") @objc("openSystemSettingsLoginItems") fn login_settings(cls: Obj)
 }
 
-/// The addresses of the three functions macOS calls back.
+/// The addresses of the four functions macOS calls back.
 pub extern service Callbacks {
     @c_symbol("keymonk_on_key") fn on_key() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
     @c_symbol("keymonk_on_menu") fn on_menu() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("keymonk_on_note") fn on_note() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("keymonk_on_front") fn on_front() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
 }
 
 /// Events Keymonk's callbacks put in the main window's queue; far from Blood's own numbers.
 pub const EV_KEY_FIRED: u32 = 4001u32
 pub const EV_MENU_PICK: u32 = 4002u32
 pub const EV_LOOK_CHANGED: u32 = 4003u32
+pub const EV_FRONT_CHANGED: u32 = 4004u32
 
 const SIGNATURE: u32 = 0x4B4D4E4Bu32       // 'KMNK'
 const NOT_HANDLED: i32 = -9874i32
@@ -359,6 +362,14 @@ priv fn open_menu(menu: Obj, button: Obj) needs { Objc } {
 pub fn keymonk_on_note(this: u64, _cmd: u64, _note: u64) needs { Objc, ui.WindowHost } {
     if std.os.target() is .MacOs {
         let _ = ui.WindowHost.post_event(host_of(this), EV_LOOK_CHANGED.to_u64(), 0u64, 0i64, 0i64)
+    }
+}
+
+/// Another app came to the front.
+@c_fn("keymonk_on_front")
+pub fn keymonk_on_front(this: u64, _cmd: u64, _note: u64) needs { Objc, ui.WindowHost } {
+    if std.os.target() is .MacOs {
+        let _ = ui.WindowHost.post_event(host_of(this), EV_FRONT_CHANGED.to_u64(), 0u64, 0i64, 0i64)
     }
 }
 
@@ -528,6 +539,8 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         let note = Objc.sel(std.ffi.cstr_static("keymonkLook:"))
         let _ = Objc.add_method(cls, pick, Callbacks.on_menu(), std.ffi.cstr_static("v@:@"))
         let _ = Objc.add_method(cls, note, Callbacks.on_note(), std.ffi.cstr_static("v@:@"))
+        let front = Objc.sel(std.ffi.cstr_static("keymonkFront:"))
+        let _ = Objc.add_method(cls, front, Callbacks.on_front(), std.ffi.cstr_static("v@:@"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("host"), 8u64, 3u8, std.ffi.cstr_static("Q"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("button"), 8u64, 3u8, std.ffi.cstr_static("Q"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("menu"), 8u64, 3u8, std.ffi.cstr_static("Q"))
@@ -538,6 +551,9 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         if Objc.notes(Objc.notes_class()) is .Some(center) {
             if ns("AppleInterfaceThemeChangedNotification") is .Some(name) { Objc.observe(center, helper, note, name, 0u64) }
         }
+        if Objc.workspace(Objc.workspace_class()) is .Some(ws) { if Objc.ws_notes(ws) is .Some(center) {
+            if ns("NSWorkspaceDidActivateApplicationNotification") is .Some(name) { Objc.observe(center, helper, front, name, 0u64) }
+        } }
         let .Some(sys) = Objc.bar(Objc.bar_class()) else { return Bar {} }
         let .Some(it) = Objc.status_item(sys, -2.0) else { return Bar {} }
         let item = Objc.retain(it) ?? it

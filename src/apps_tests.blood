@@ -1,0 +1,225 @@
+namespace keymonk
+
+priv fn per_app() -> App { let a = demo_empty(); demo_fill(mut a); demo_per_app(mut a); a.todo.clear(); a }
+
+priv fn demo_fill(mut a: App) { let b = demo_full(); a.items = b.items.clone(); a.allowed = b.allowed.clone(); a.next_uid = b.next_uid }
+
+priv fn ref(id: str) -> keymonk.store.AppRef { keymonk.store.AppRef { name: "", id: id.clone() } }
+priv fn only(ids: Vec<str>) -> keymonk.store.Scope { let l: Vec<keymonk.store.AppRef> = []; for i in ids { l.push(ref(i)) }; keymonk.store.Scope { apps: l } }
+priv fn but(ids: Vec<str>) -> keymonk.store.Scope { let s = only(ids); s.except = true; s }
+
+priv fn ran(a: App) -> str { for d in a.todo { if d is .Run { name, .. } { return name.clone() } }; "" }
+priv fn keys(t: str) -> keymonk.keys.Chord { keymonk.keys.parse(t) ?? keymonk.store.default_leader() }
+
+/// The titles of what macOS would be given with this app in front.
+priv fn given(mut a: App, app: str) -> Vec<str> {
+    a.front = app.clone()
+    let no: Vec<u32> = []
+    let out: Vec<str> = []
+    for (id, c) in wanted(a, mut no) { out.push("${c.text()} ${match a.one(id) { .Some(s) => s.title(), .None => "" }}") }
+    out
+}
+
+test "where a shortcut works, and when two get in each other's way" {
+    let any = keymonk.store.Scope {}
+    assert any.fits("a") && any.fits("") && !any.only()
+    assert only(["a", "b"]).fits("a") && only(["a"]).fits("A") && !only(["a"]).fits("c") && !only(["a"]).fits("")
+    assert but(["a"]).fits("c") && !but(["a"]).fits("a") && but(["a"]).fits("") && !but(["a"]).only()
+    // An app's own shortcut goes before an everyday one, so those two never clash.
+    assert !any.meets(only(["a"])) && !only(["a"]).meets(but(["b"]))
+    assert only(["a", "b"]).meets(only(["b"])) && !only(["a"]).meets(only(["b"])) && any.meets(but(["a"])) && but(["a"]).meets(but(["b"]))
+    assert only(["x", "y"]).words() == "Only x and y" && but(["x"]).words() == "Every app except x" && any.words() == "Any app"
+}
+
+test "one letter does the app's own thing there and the usual thing elsewhere" {
+    let a = per_app()
+    for (app, does) in [("com.google.Chrome", "Open the local site"), ("dev.zed.Zed", "Open the local site"), ("com.apple.Notes", "Open Ghostty")] {
+        a.todo.clear()
+        a.sheet_app = app.clone()
+        open_sheet(mut a, false)
+        sheet_char(mut a, 116u32)
+        assert ran(a) == does
+    }
+    // Each key shows once, and the app's own come first.
+    a.sheet_app = "com.google.Chrome"
+    open_sheet(mut a, false)
+    let rows = a.sheet_rows()
+    assert rows[0].title() == "My pull requests" && rows[1].title() == "Open the local site" && !rows[2].scope.only()
+    for i in 0..rows.len() { for k in 0..i { assert rows[i].leader != rows[k].leader } }
+    // The panel keeps the app it was opened for.
+    a.front = "com.apple.Notes"
+    assert a.sheet_rows().len() == rows.len()
+}
+
+test "a key that belongs to another app says whose it is, and search leaves it out" {
+    let a = per_app()
+    a.sheet_app = "com.apple.Notes"
+    open_sheet(mut a, false)
+    sheet_char(mut a, 114u32)
+    assert a.todo.is_empty() && a.sheet.note == "R is only for Zed."
+    sheet_char(mut a, 32u32)
+    for ch in "dev server".chars() { sheet_char(mut a, ch) }
+    assert a.sheet_rows().is_empty()
+    a.sheet_app = "dev.zed.Zed"
+    assert a.sheet_rows().len() == 1
+    // An app's name finds what it has of its own, in the window's list too.
+    a.query = "zed local"
+    assert a.shown().len() == 1
+}
+
+test "macOS only gets an app's keys while it's in front" {
+    let a = per_app()
+    let chrome = given(mut a, "com.google.Chrome")
+    let notes = given(mut a, "com.apple.Notes")
+    let figma = given(mut a, "com.figma.Desktop")
+    assert chrome.contains("ctrl+alt+l Copy the admin address") && !notes.contains("ctrl+alt+l Copy the admin address")
+    // The same keys: the app's own there, the everyday one everywhere else, never both.
+    assert chrome.contains("ctrl+alt+t Open the local site") && !chrome.contains("ctrl+alt+t Open Ghostty")
+    assert notes.contains("ctrl+alt+t Open Ghostty") && !notes.contains("ctrl+alt+t Open the local site")
+    // An exception hands its keys back to that app.
+    assert notes.contains("shift+cmd+d Toggle dark mode") || notes.contains("cmd+shift+d Toggle dark mode")
+    let left = true
+    for x in figma { if x.contains("Toggle dark mode") { left = false } }
+    assert left
+    let no: Vec<u32> = []
+    let _ = wanted(a, mut no)
+    assert no.is_empty()
+    // Two for the same app are still a clash.
+    a.items[a.items.len() - 1].keys = keymonk.keys.parse("ctrl+alt+t")
+    let _ = wanted(a, mut no)
+    assert no.len() == 1 && no[0] == a.items[a.items.len() - 1].uid
+}
+
+test "keys pressed just after switching do what the new app has on them" {
+    let a = per_app()
+    let everyday = a.items[0].uid
+    let own = a.items[a.items.len() - 3].uid
+    a.front = "com.google.Chrome"
+    fired(mut a, everyday)
+    assert ran(a) == "Open the local site"
+    a.todo.clear()
+    a.front = "com.apple.Notes"
+    fired(mut a, own)
+    assert ran(a) == "Open Ghostty"
+    a.todo.clear()
+    fired(mut a, a.items[a.items.len() - 1].uid)
+    assert ran(a).is_empty()
+}
+
+test "clashes look at the apps, and Keymonk's own keys always win" {
+    let a = per_app()
+    let t = keys("ctrl+alt+t")
+    assert keymonk.store.clash(t, 0u32, .Some(in_app("com.apple.Notes")), a.items, a.set, []).is_none()
+    assert keymonk.store.clash(t, 0u32, .Some(in_app("dev.zed.Zed")), a.items, a.set, []) is .Some(_)
+    assert keymonk.store.clash(t, 0u32, .Some(keymonk.store.Scope {}), a.items, a.set, []) is .Some(_)
+    assert keymonk.store.clash(keymonk.store.default_leader(), 0u32, .Some(in_app("com.apple.Notes")), a.items, a.set, []) is .Some(_)
+    let l = a.items[a.items.len() - 1]
+    assert l.keys is .Some(_) && keymonk.store.clash(keys("ctrl+alt+l"), keymonk.store.LEADER_ID, .None, a.items, a.set, []) is .Some(_)
+    match keymonk.store.leader_clash("", "p", 0u32, .Some(in_app("com.google.Chrome")), a.all(), a.set.groups) { .Some(k) => assert k.text == "\"My pull requests\" already uses this letter in com.google.Chrome.", .None => assert false }
+    assert keymonk.store.leader_clash("", "p", 0u32, .Some(in_app("dev.zed.Zed")), a.all(), a.set.groups).is_none()
+    // A group's key means the group in every app.
+    assert keymonk.store.leader_clash("", "g", 0u32, .Some(in_app("dev.zed.Zed")), a.all(), a.set.groups) is .Some(_)
+}
+
+priv fn in_app(id: str) -> keymonk.store.Scope { only([id.clone()]) }
+
+test "choosing the apps" {
+    let a = per_app()
+    let uid = a.items[0].uid
+    update(mut a, Msg.Edit { uid })
+    update(mut a, Msg.ChooseWhere)
+    assert a.pick == Pick.Where && a.place == Where.Any
+    // Ticking an app is enough to keep the shortcut for it.
+    update(mut a, Msg.WhereApp { id: "com.apple.Notes", name: "Notes" })
+    assert a.place == Where.Only && a.draft.scope.words() == "Only Notes"
+    update(mut a, Msg.Where { mode: .Except })
+    assert a.draft.scope.words() == "Every app except Notes"
+    // Changing your mind keeps the ticks until the list closes.
+    update(mut a, Msg.Where { mode: .Any })
+    assert a.draft.scope.apps.is_empty()
+    update(mut a, Msg.Where { mode: .Only })
+    assert a.draft.scope.words() == "Only Notes"
+    update(mut a, Msg.WhereApp { id: "com.apple.Notes", name: "Notes" })
+    assert a.draft.scope.words() == "Any app"
+    update(mut a, Msg.WhereApp { id: "com.apple.Safari", name: "Safari" })
+    update(mut a, Msg.Back)
+    assert a.page == Page.Edit && a.pick == Pick.Nothing
+    // It opens again with the chosen one on top.
+    update(mut a, Msg.ChooseWhere)
+    assert a.place == Where.Only && a.where_rows()[0].id == "com.apple.Safari" && a.where_rows().len() == a.apps.len()
+    update(mut a, Msg.Back)
+    update(mut a, Msg.SaveDraft)
+    assert a.items[0].scope.words() == "Only Safari"
+}
+
+test "a new shortcut from an app's list belongs to that app" {
+    let a = per_app()
+    update(mut a, Msg.NewIn { id: "dev.zed.Zed", name: "Zed" })
+    update(mut a, Msg.PickKind { kind: .Mute })
+    assert a.draft.scope.words() == "Only Zed" && a.page == Page.Edit
+    update(mut a, Msg.New)
+    assert a.draft.scope.apps.is_empty()
+}
+
+test "the list sorts by app, with a shortcut for two apps under both" {
+    let a = per_app()
+    let g = a.app_groups(a.shown())
+    assert g.len() == 3 && g[0].name == "Google Chrome" && g[1].name == "Sketch" && g[2].name == "Zed"
+    assert a.missing("com.bohemiancoding.sketch3") && !a.missing("dev.zed.Zed")
+}
+
+test "the window keys can leave an app alone" {
+    let a = per_app()
+    a.set.windows = true
+    a.page = .Windows
+    update(mut a, Msg.ChooseWhere)
+    assert a.place == Where.Except
+    update(mut a, Msg.WhereApp { id: "com.mitchellh.ghostty", name: "Ghostty" })
+    assert a.set.moves_skip.len() == 1
+    assert given(mut a, "com.apple.Notes").contains("ctrl+alt+left Left half") && !given(mut a, "com.mitchellh.ghostty").contains("ctrl+alt+left Left half")
+    a.sheet_app = "com.mitchellh.ghostty"
+    open_sheet(mut a, false)
+    let there = false
+    for x in a.sheet_groups() { if x.key == "w" { there = true } }
+    assert !there
+    // An app's shortcut may use a window key's keys.
+    a.items[a.items.len() - 1].keys = keymonk.keys.parse("ctrl+alt+left")
+    assert given(mut a, "com.google.Chrome").contains("ctrl+alt+left Copy the admin address") && given(mut a, "com.apple.Notes").contains("ctrl+alt+left Left half")
+    update(mut a, Msg.WhereApp { id: "com.mitchellh.ghostty", name: "Ghostty" })
+    assert a.set.moves_skip.is_empty()
+}
+
+test "the file keeps the apps, and takes them written by hand" {
+    let a = per_app()
+    a.set.moves_skip = [keymonk.store.AppRef { name: "Ghostty", id: "com.mitchellh.ghostty" }]
+    a.set.windows = true
+    let text = keymonk.store.write(a.set, a.items)
+    let n = a.items.len()
+    assert text.contains("only_in = [{ app = \"Google Chrome\", id = \"com.google.Chrome\" }, { app = \"Zed\", id = \"dev.zed.Zed\" }]") && text.contains("except_in = [{ app = \"Figma\"") && text.contains("windows_except_in = [{ app = \"Ghostty\"")
+    match keymonk.store.parse(text) {
+        .Ok { file } => {
+            assert file.problems.is_empty() && keymonk.store.write(file.settings, file.items) == text
+            assert file.items[n - 3].scope.names() == "Google Chrome and Zed" && file.items[3].scope.except
+        }
+        .Broken { .. } => assert false,
+    }
+    match keymonk.store.parse("[[shortcut]]\ndo = \"mute\"\nonly_in = [\"com.apple.Music\", \"com.apple.Music\"]\n") {
+        .Ok { file } => assert file.problems.is_empty() && file.items[0].on && file.items[0].scope.words() == "Only com.apple.Music",
+        .Broken { .. } => assert false,
+    }
+    // Apps that can't be read keep a shortcut off, so it never works where it shouldn't.
+    for bad in ["only_in = \"com.apple.Music\"", "only_in = [{ app = \"Music\" }]", "only_in = [3]", "only_in = [\"a.b\"]\nexcept_in = [\"c.d\"]"] {
+        match keymonk.store.parse("[[shortcut]]\ndo = \"mute\"\n$bad\n") {
+            .Ok { file } => assert file.problems.len() == 1 && !file.items[0].on,
+            .Broken { .. } => assert false,
+        }
+    }
+}
+
+test "an app named only by its id gets its name" {
+    let a = per_app()
+    a.items[0].scope = only(["dev.zed.Zed", "org.nobody.Knows"])
+    a.set.moves_skip = [ref("com.apple.Notes")]
+    name_apps(mut a)
+    assert a.items[0].scope.names() == "Zed and org.nobody.Knows" && a.set.moves_skip[0].name == "Notes"
+}
