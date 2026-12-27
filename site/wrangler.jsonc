@@ -4,5 +4,5 @@
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "keymonk",
   "compatibility_date": "2026-12-27",
-  "assets": { "directory": "." }
+  "assets": { "directory": ".", "base_path": "/keymonk" }
 }
