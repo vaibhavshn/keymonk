@@ -77,5 +77,8 @@ the cask in [homebrew-tap](https://github.com/vaibhavshn/homebrew-tap).
    `tools/version.sh` checks that they agree.
 2. Merge `dev` into `main`.
 
+The release lists every commit since the last one, with the pull requests and issues it belongs to, so write
+commit titles for the people who read them. `tools/release-notes.sh` shows the list ahead of time.
+
 The workflow needs a deploy key with write access to the tap, in a secret called `TAP_DEPLOY_KEY`. Without
 it the release is still made, and the cask has to be updated by hand with `tools/write-cask.sh`.

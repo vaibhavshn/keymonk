@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read
+  issues: read
 
 concurrency:
   group: release
@@ -42,6 +44,8 @@ jobs:
       BLOOD_SHA256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0     # the notes list every commit since the last release
 
       - name: Install Blood
         run: |
@@ -72,10 +76,9 @@ jobs:
 
       - name: Release
         run: |
+          RELEASE_TAG="v$VERSION" tools/release-notes.sh > "$RUNNER_TEMP/notes.md"
           gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip" \
-            --target "$GITHUB_SHA" --title "Keymonk $VERSION" --notes-file - <<EOF
-          For Apple silicon Macs with macOS 15 or newer. The README has the install steps.
-          EOF
+            --target "$GITHUB_SHA" --title "Keymonk $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
       - name: Write the Homebrew cask and install from it
         run: |
