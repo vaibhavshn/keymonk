@@ -38,7 +38,7 @@ for sha in $(git rev-list --no-merges --reverse "${from:+$from..}$to"); do
   # GitHub ends the title of a squashed pull request with its number.
   if [[ "$title" =~ ^(.*[^\ ])\ \(#([0-9]+)\)$ ]]; then title=${BASH_REMATCH[1]} numbers=${BASH_REMATCH[2]}; fi
   while IFS=$'\t' read -r number body; do
-    if [[ -n "$number" ]]; then numbers="$numbers $number" issues="$issues $(closed "$body")"; fi
+    if [[ "$number" =~ ^[0-9]+$ ]]; then numbers="$numbers $number" issues="$issues $(closed "$body")"; fi
   done <<<"$(pulls "$sha")"
 
   links=""
