@@ -120,7 +120,13 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     let desk = Desk { paths, up: move up, names: names() }
     let first = !(std.sys.Fs.exists(desk.paths.file) ?? false)
     a.allowed = keymonk.store.read_allowed(desk.paths.approved)
-    if !first { read_file(mut a, mut desk) }
+    if !first {
+        for p in [desk.paths.file.clone(), desk.paths.approved.clone(), "${desk.paths.file}.bak"] { keymonk.store.make_private(p) }
+        read_file(mut a, mut desk)
+        if a.broken.is_empty() && keymonk.store.old_approvals(desk.paths.approved) { a.allow_old_copies() }
+        // A file that's empty for a moment, as while it syncs, is no reason to forget anything.
+        if !a.items.is_empty() { a.forget_unused() }
+    }
     if check {
         if !a.broken.is_empty() { std.sys.Stdio.eprintln(a.broken); stop(move desk); return 1 }
         for p in a.problems { std.sys.Stdio.eprintln(p) }
@@ -166,13 +172,14 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     let ime: buf<u8> = std.buf.filled<u8>(1024, 0u8)
     let rx = std.bytes.Bytes.with_capacity(8192)
     let live_box = std.hot.box_new<Vec<Parked>>(Vec.with_capacity<Parked>(1u64))
-    // Output left over from commands of an earlier run.
-    let _ = try std.sys.Fs.remove_tree(output_dir(home))
+    // Output from commands of an earlier run. Some may still be going.
+    tidy_output(output_dir(home), desk.jobs, true)
     let last_look: u64 = a.now
+    let last_tidy: u64 = a.now
     while !a.quit {
         // Nothing to animate or wait for means Keymonk sleeps until macOS has something for it.
         let moving = desk.shown && scene.wants_frame()
-        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.waiting.on || desk.paste.on || desk.chain.on || desk.names.busy() || desk.front_until > 0 { 40 } else if desk.hud || !a.toast.is_empty() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
+        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.waiting.on || desk.paste.on || desk.chain.on || desk.names.busy() || desk.front_until > 0 { 40 } else if desk.hud || !a.toast.is_empty() || a.can_undo() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
         let parked: Vec<Parked> = std.hot.box_take<Vec<Parked>>(live_box)
         parked.clear()
         parked.push(Parked { a: move a, scene: move scene, sh: move sh })
@@ -208,6 +215,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             read_scripts(mut a, false)
             if desk.shown { refresh_state(mut a) }
             trim_output(desk.jobs)
+            if a.now - last_tidy > 60_000_000_000u64 { last_tidy = a.now; tidy_output(output_dir(home), desk.jobs, false) }
             if desk.shown && a.page == Page.Running { read_lines(mut a, desk); a.dirty = true }
             if a.set.look == keymonk.store.Look.System { desk.look = true }
         }
@@ -230,6 +238,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         watch_running(mut a, desk)
         if desk.up.tick(mut a.news, a.now, a.set.updates, VERSION, mut rx) { offer_update(a, desk); a.dirty = true }
         if !a.toast.is_empty() && a.now > a.toast_until { a.toast = ""; a.dirty = true }
+        if a.can_undo() && a.now > a.undo_until { a.drop_undo() }
 
         if desk.look { desk.look = false; set_look(mut a, desk, mut sh, mut sheet, mut hud) }
         if desk.blur { desk.blur = false; let _ = sh.set_ime_cursor(ui.ImeCursor.inactive()); scene.input_with(mut a, ui.Input.Focus { id: ui.Id.none() }, draw, on) }
@@ -296,6 +305,8 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     }
     for h in desk.keys.held { keymonk.mac.unregister(h.handle) }
     stop(move desk)
+    // Last, when nothing of Keymonk's own is left to wait for.
+    watch_output(output_dir(home))
     scene.close()
     sheet_scene.close()
     hud_scene.close()
@@ -735,6 +746,7 @@ priv fn launch(mut a: App, mut desk: Desk, step: keymonk.actions.Step, kind: key
         if ready { log = "$dir/${std.sys.Process.pid()}-${desk.next_run}" }
     }
     let why = start_with(mut desk.jobs, step, command, log)
+    if why.is_empty() && !log.is_empty() { let i = desk.jobs.len() - 1; name_output(mut desk.jobs[i], output_dir(a.home)) }
     if why.is_empty() && (command || kind == keymonk.actions.Kind.RunShortcut || kind == keymonk.actions.Kind.DoNotDisturb) { note_running(mut desk, kind, name) }
     why
 }
@@ -963,11 +975,12 @@ priv fn save_file(mut a: App, mut desk: Desk) needs { std.sys.Fs } {
     if (try std.sys.Fs.make_dir_all(std.path.parent(target) ?? ".")).is_err() { a.say("Couldn't make the folder for the shortcuts file.", true); return }
     if !a.problems.is_empty() {
         // Lines Keymonk couldn't use would be lost, so the old file is kept beside the new one.
-        if (try std.sys.Fs.copy_file(target, "$target.bak")).is_ok() { a.say("Your old file is kept beside it as shortcuts.toml.bak.", false) }
+        let old: Option<str> = try std.sys.Fs.read_text(target)
+        if old is .Some(t) && keymonk.store.write_private("$target.bak", t) { a.say("Your old file is kept beside it as shortcuts.toml.bak.", false) }
         a.problems.clear()
     }
     let text = keymonk.store.write(a.set, a.items)
-    if (try std.sys.Fs.write_atomic(target, std.bytes.of_str(text))).is_err() { a.say("Couldn't save the shortcuts file. Check that there's room on the disk.", true); return }
+    if !keymonk.store.write_private(target, text) { a.say("Couldn't save the shortcuts file. Check that there's room on the disk.", true); return }
     desk.seen = stamp(a.path)
 }
 

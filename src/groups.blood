@@ -78,15 +78,16 @@ priv fn remove_group(mut a: App) {
     let _ = a.set.groups.try_remove(at)
     leave_group(mut a)
     save(mut a)
-    a.say(if keys.is_empty() { "Deleted \"${g.title()}\"." } else { "Deleted \"${g.title()}\". Its shortcuts are still in your list." }, false)
+    a.gone = .None
+    a.offer_undo(if keys.is_empty() { "Deleted \"${g.title()}\"." } else { "Deleted \"${g.title()}\". Its shortcuts are still in your list." })
     a.gone_group = .Some(GoneGroup { group: g, at, keys })
-    a.toast_until = a.now + 9_000_000_000u64
 }
 
 priv fn undo_group(mut a: App) {
     let was: Option<GoneGroup> = move std.mem.take(mut a.gone_group)
     let .Some(x) = move was else { return }
     let GoneGroup { group, at, keys } = move x
+    a.undo = ""
     let t = group.title()
     // Its key may have been taken since.
     if keymonk.store.leader_clash("", group.key, group.uid, .None, a.all(), a.set.groups).is_some() { a.say("${keymonk.store.cap_text(group.key)} is used for something else now, so \"$t\" can't come back.", true); return }

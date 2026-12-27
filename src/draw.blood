@@ -40,7 +40,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if !a.toast.is_empty() { toast(a, t, mut v) }
+        if !a.toast.is_empty() || a.can_undo() { toasts(a, t, mut v) }
         if a.mock_buttons { window_buttons(mut v) }
         v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, Msg.New)
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, Msg.Go { page: .Settings })
@@ -172,22 +172,28 @@ priv fn panel(t: Theme, mut v: ui.View<Msg>, key: str, inside: (mut ui.View<Msg>
     v.col(key, ui.Box { w: .Fill, style: st }) { mut v => inside(mut v) }
 }
 
-priv fn toast(a: App, t: Theme, mut v: ui.View<Msg>) {
+/// The messages at the bottom: the one that can take back a delete, and under it the latest other one.
+priv fn toasts(a: App, t: Theme, mut v: ui.View<Msg>) {
     let w = std.num.min(460.0, main_w(a) - 32.0)
-    v.col("toast", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: side_w(a), bottom: 18.0 } }) { mut v =>
-        let bg = if t.dark { 0x353535u32 } else { 0x262626u32 }
-        let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(c(0x3D3D3Du32)), overlay: true })
-        v.row("b", ui.Box { w: .Hug, max_w: w, align: .Center, gap: 9.0, style: st, pad: ui.Insets { left: 13.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v =>
-            icon(mut v, "i", if a.toast_bad { "triangle-alert" } else { "circle-check" }, 16.0, c(if a.toast_bad { 0xDDB062u32 } else { 0x7DBE92u32 }))
-            let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - (if a.can_undo() { 140.0 } else { 80.0 }), 3)
-            v.col("t", ui.Box { w: .Hug }) { mut v => for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: px(18.0), align: .Center }) { mut v => tx(mut v, "l", lines[i], c(0xF4F4F1u32), 12.0, ui.FACE_MEDIUM) } } }
-            if a.can_undo() {
-                let us = v.style(ui.Style { radius: 6.0, bg: .Some(ca(0xFFFFFFu32, 0.12)), hover_bg: .Some(ca(0xFFFFFFu32, 0.2)) })
-                v.row("undo", ui.Box { w: .Hug, h: px(22.0), align: .Center, style: us, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => v.on_click(Msg.Undo); tx(mut v, "t", "Undo", c(0xFFFFFFu32), 11.5, ui.FACE_MEDIUM) }
-            }
-            let xs = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ca(0xFFFFFFu32, 0.1)) })
-            v.row("x", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center, style: xs }) { mut v => v.on_click(Msg.CloseToast); icon(mut v, "i", "x", 13.0, ca(0xFFFFFFu32, 0.65)) }
+    v.col("toast", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 8.0, pad: ui.Insets { left: side_w(a), bottom: 18.0 } }) { mut v =>
+        if a.can_undo() { toast(t, mut v, "undo", a.undo, false, true, w) }
+        if !a.toast.is_empty() { toast(t, mut v, "said", a.toast, a.toast_bad, false, w) }
+    }
+}
+
+priv fn toast(t: Theme, mut v: ui.View<Msg>, key: str, text: str, bad: bool, undo: bool, w: f32) {
+    let bg = if t.dark { 0x353535u32 } else { 0x262626u32 }
+    let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(c(0x3D3D3Du32)), overlay: true })
+    v.row(key, ui.Box { w: .Hug, max_w: w, align: .Center, gap: 9.0, style: st, pad: ui.Insets { left: 13.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v =>
+        icon(mut v, "i", if bad { "triangle-alert" } else { "circle-check" }, 16.0, c(if bad { 0xDDB062u32 } else { 0x7DBE92u32 }))
+        let lines = wrap(mut v, text, font(11.5, ui.FACE_MEDIUM), w - (if undo { 140.0 } else { 80.0 }), 3)
+        v.col("t", ui.Box { w: .Hug }) { mut v => for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: px(18.0), align: .Center }) { mut v => tx(mut v, "l", lines[i], c(0xF4F4F1u32), 12.0, ui.FACE_MEDIUM) } } }
+        if undo {
+            let us = v.style(ui.Style { radius: 6.0, bg: .Some(ca(0xFFFFFFu32, 0.12)), hover_bg: .Some(ca(0xFFFFFFu32, 0.2)) })
+            v.row("undo", ui.Box { w: .Hug, h: px(22.0), align: .Center, style: us, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => v.on_click(Msg.Undo); tx(mut v, "t", "Undo", c(0xFFFFFFu32), 11.5, ui.FACE_MEDIUM) }
         }
+        let xs = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ca(0xFFFFFFu32, 0.1)) })
+        v.row("x", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center, style: xs }) { mut v => v.on_click(if undo { Msg.CloseUndo } else { Msg.CloseToast }); icon(mut v, "i", "x", 13.0, ca(0xFFFFFFu32, 0.65)) }
     }
 }
 
@@ -423,7 +429,7 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     head(a, t, mut v, "Needs review", false, 0.0) { mut _v => }
     body(a, mut v, "review", 620.0, 14.0) { mut v, w =>
         if a.review_count() == 0 { para(mut v, "none", "Nothing is waiting. New commands that arrive from a file or an import show up here before they can run.", c(t.dim), FONT, ui.FACE_REGULAR, w); return }
-        para(mut v, "p", "These can change things on your Mac, and are new or have changed. Read what each one does, and allow only what you recognise.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        para(mut v, "p", "These can change things on your Mac or put text on your clipboard, and are new or have changed. Read what each one does, and allow only what you recognise.", c(t.dim), FONT, ui.FACE_REGULAR, w)
         for i in 0..a.items.len() {
             let s = a.items[i]
             if a.is_allowed(s.action) { continue }

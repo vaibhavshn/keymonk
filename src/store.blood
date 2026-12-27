@@ -428,8 +428,45 @@ pub fn read_allowed(path: str) -> Vec<str> needs { std.sys.Fs } {
 pub fn write_allowed(path: str, allowed: Vec<str>) -> bool needs { std.sys.Fs } {
     let dir = std.path.parent(path) ?? "."
     let _ = try std.sys.Fs.make_dir_all(dir)
-    let text = "${std.text.join(allowed, "\n")}\n"
-    (try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))).is_ok()
+    write_private(path, "$ALLOWED_HEAD\n${std.text.join(allowed, "\n")}\n")
+}
+
+/// The first line of the approvals file since copied text needs approval too.
+const ALLOWED_HEAD: str = "keymonk-allowed 2"
+
+/// Whether the approvals were written by a version that let copied text through without asking.
+pub fn old_approvals(path: str) -> bool needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    match text { .Some(t) => !t.starts_with(ALLOWED_HEAD), .None => false }
+}
+
+// ---- files only you can read ----
+
+/// Replaces a file in one go, readable by its owner and nobody else on this Mac.
+pub fn write_private(path: str, text: str) -> bool needs { std.sys.Fs } {
+    let done: Result<(), std.sys.IoError> = try replace_private(path, text)
+    done.is_ok()
+}
+
+priv fn replace_private(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = std.sys.AtomicFile.create(path, 0o600u32)?
+    let wrote: Result<(), std.sys.IoError> = try f.write_all(std.bytes.of_str(text))
+    match move wrote {
+        .Ok(_) => std.sys.AtomicFile.commit(move f)?,
+        .Err(e) => { std.sys.AtomicFile.abort(move f); fail e }
+    }
+}
+
+/// Takes a file that others can read, as earlier versions left it, away from them.
+pub fn make_private(path: str) needs { std.sys.Fs } {
+    let open = match try std.sys.Fs.stat(path) { .Ok(s) => s.mode & 0o077u16 != 0u16, .Err(_) => false }
+    if open { let _ = try close_to_others(path) }
+}
+
+priv fn close_to_others(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    let _ = try std.sys.set_file_mode(fd, 0o600u32)
+    std.sys.Fs.close(move fd)?
 }
 
 // ---- clashes ----

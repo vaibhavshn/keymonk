@@ -74,7 +74,8 @@ ends. A file that grows past 20 MB is cut back.
 - **Stop** asks the whole group to end, and forces it after 8 seconds.
 - **Open in a terminal** runs a small script that follows that file. The command stays where it is, so closing
   the window leaves it running, and Control C stops it.
-- Quitting Keymonk leaves commands running, but it no longer shows them after that.
+- Quitting Keymonk leaves commands running, but it no longer shows them after that. A small background script
+  keeps their output under 20 MB until they end or Keymonk is back.
 
 A script runs the same way. One that can be started by itself is, and any other goes to the program for its
 ending: `osascript` for AppleScript, `python3`, `node`, `ruby`, `bash`, and `zsh` for the rest.
@@ -122,11 +123,14 @@ macOS 15 the sidebar is a plain colour.
 ## Files Keymonk didn't write
 
 - An action that can change things stays off until you've seen all of it and allowed it. Keymonk remembers
-  a fingerprint of it in `~/Library/Application Support/Keymonk/allowed`.
+  a fingerprint of it in `~/Library/Application Support/Keymonk/allowed`, and forgets it when you delete the
+  shortcut.
 - For a script that includes what's in the file. When the script changes, its shortcut stops until you've
   looked at it again, and it's checked once more at the moment it runs.
 - Keymonk is signed with macOS's hardened runtime, which keeps other programs from loading their code into it
   and using the permissions you gave it.
+- Your shortcuts file can hold commands and text you'd rather keep to yourself, so Keymonk saves it for your
+  account only.
 - Imported shortcuts arrive switched off and can't take keys you already use.
 - A file Keymonk can't read is left alone, and your last working shortcuts stay on.
 

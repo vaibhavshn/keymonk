@@ -437,11 +437,18 @@ pub fn Action.needs(a: Action) -> Needs {
 /// the person has seen and allowed exactly this text.
 pub fn Action.risky(a: Action) -> bool {
     match a.kind {
-        .RunCommand | .RunShortcut | .DoNotDisturb | .RunScript | .PasteText | .PressKeys | .OpenPath => true,
+        .RunCommand | .RunShortcut | .DoNotDisturb | .RunScript | .PasteText | .CopyText | .PressKeys | .OpenPath => true,
         .Chain => { for s in a.steps { if s.risky() { return true } }; false }
         .OpenUrl => { let s = scheme(full_url(a.value)); s != "https" && s != "http" }
         _ => false,
     }
+}
+
+/// Whether copied text is the only thing in it that needs approval.
+pub fn Action.only_copies(a: Action) -> bool {
+    if a.kind != Kind.Chain { return a.kind == Kind.CopyText }
+    for s in a.steps { if s.risky() && s.kind != Kind.CopyText { return false } }
+    a.risky()
 }
 
 /// A fingerprint of everything the action would do. Changing any part changes it.

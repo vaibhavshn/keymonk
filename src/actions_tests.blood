@@ -59,6 +59,7 @@ test "links get a scheme, and odd ones need approval" {
     assert !(Action { kind: .OpenUrl, value: "github.com" }).risky()
     assert (Action { kind: .OpenUrl, value: "file:///tmp/x" }).risky()
     assert (Action { kind: .OpenUrl, value: "ssh://host" }).risky()
+    assert (Action { kind: .CopyText, value: "ls" }).risky()
 }
 
 test "a path can't be mistaken for an option" {

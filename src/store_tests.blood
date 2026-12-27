@@ -154,3 +154,23 @@ test "a chain with a step nobody knows isn't half done" {
     }
     assert ok
 }
+
+priv fn mode_of(p: str) -> u16 needs { std.sys.Fs } { match try std.sys.Fs.stat(p) { .Ok(s) => s.mode & 0o777u16, .Err(_) => 1u16 } }
+
+test "only you can read what Keymonk saves" {
+    provide { std.sys.Host } {
+        let p = "/tmp/keymonk-private-${std.sys.Process.pid()}"
+        let _ = try std.sys.Fs.write(p, std.bytes.of_str("old"))
+        make_private(p)
+        assert mode_of(p) == 0o600u16
+        assert write_private(p, "new") && mode_of(p) == 0o600u16 && (std.sys.Fs.read_text(p) ?? "") == "new"
+        assert !write_private("/no/such/folder/x", "new")
+        // Approvals from before copied text needed any are told apart from newer ones.
+        assert !old_approvals("$p-none")
+        let sum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        let _ = try std.sys.Fs.write(p, std.bytes.of_str("$sum\n"))
+        assert old_approvals(p) && read_allowed(p) == [sum.clone()]
+        assert write_allowed(p, [sum.clone()]) && !old_approvals(p) && read_allowed(p) == [sum.clone()]
+        let _ = try std.sys.Fs.remove(p)
+    }
+}

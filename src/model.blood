@@ -154,6 +154,7 @@ pub enum Msg {
     UpdateLater
     ShowSheet
     CloseToast
+    CloseUndo
     Sheet { uid: u32 }
     /// Opens a group in the panel, or "" for the first page.
     SheetGroup { key: str }
@@ -183,6 +184,7 @@ pub struct Sheet {
     pub ran: u32 = 0u32
 }
 
+/// A deleted shortcut and its place in the list.
 pub struct Gone { pub item: keymonk.store.Shortcut, pub at: u64 }
 
 pub struct App {
@@ -267,6 +269,10 @@ pub struct App {
     pub toast: str = ""
     pub toast_bad: bool = false
     pub toast_until: u64 = 0
+    /// What the message with the Undo button says. It has a place of its own, so that no other message
+    /// takes the button away.
+    pub undo: str = ""
+    pub undo_until: u64 = 0
     pub now: u64 = 0
     pub sheet: Sheet = Sheet {}
 
@@ -418,10 +424,49 @@ pub fn App.app_rows(a: App) -> Vec<u64> {
 pub fn App.say(mut a: App, text: str, bad: bool) {
     a.toast = text.clone()
     a.toast_bad = bad
-    a.gone = .None
-    a.gone_group = .None
     a.toast_until = a.now + (if bad { 9_000_000_000u64 } else { 3_500_000_000u64 })
     a.dirty = true
+}
+
+const UNDO_FOR: u64 = 9_000_000_000u64
+
+/// Offers to take back a delete for a while.
+pub fn App.offer_undo(mut a: App, text: str) {
+    a.toast = ""
+    a.undo = text.clone()
+    a.undo_until = a.now + UNDO_FOR
+    a.dirty = true
+}
+
+/// Ends that offer, and forgets what was allowed only for the shortcut that's gone.
+pub fn App.drop_undo(mut a: App) {
+    a.gone = .None
+    a.gone_group = .None
+    a.undo = ""
+    a.dirty = true
+    a.forget_unused()
+}
+
+/// Forgets approvals that no shortcut needs any more, so the same command has to be looked at again if it
+/// comes back some day. While the file has parts Keymonk couldn't use, nothing is forgotten.
+pub fn App.forget_unused(mut a: App) {
+    if !a.broken.is_empty() || !a.problems.is_empty() { return }
+    let prints: Vec<str> = []
+    for s in a.items { if s.action.risky() { prints.push(s.action.fingerprint()) } }
+    if a.gone is .Some(g) { prints.push(g.item.action.fingerprint()) }
+    let left: Vec<str> = []
+    for x in a.allowed { for p in prints { if x == p || x.starts_with("$p.") { left.push(x.clone()); break } } }
+    if left.len() == a.allowed.len() { return }
+    a.allowed = left
+    a.todo.push(Do.SaveAllowed)
+}
+
+/// Copied text didn't always need approval. What was already in use when that changed stays allowed.
+pub fn App.allow_old_copies(mut a: App) {
+    let list: Vec<keymonk.actions.Action> = []
+    for s in a.items { if s.on && s.action.only_copies() && !a.is_allowed(s.action) { list.push(s.action.clone()) } }
+    for x in list { allow(mut a, x) }
+    a.todo.push(Do.SaveAllowed)
 }
 
 /// What stops the draft from being saved, or "".
@@ -657,10 +702,15 @@ pub fn update(mut a: App, msg: Msg) {
             let was: Option<Gone> = move std.mem.take(mut a.gone)
             let .Some(g) = move was else { return }
             let Gone { item, at } = move g
+            a.undo = ""
             let t = item.title()
+            // Something else may have taken its keys since.
+            let lost = false
+            if item.keys is .Some(c) { if keymonk.store.clash(c, item.uid, .Some(item.scope.clone()), a.items, a.set, a.system) is .Some(k) { if k.hard { item.keys = .None; lost = true } } }
+            if !item.leader.is_empty() && ((!item.group.is_empty() && a.set.group(item.group).is_none()) || keymonk.store.leader_clash(item.group, item.leader, item.uid, .Some(item.scope.clone()), a.all(), a.set.groups).is_some()) { item.leader = ""; item.group = ""; lost = true }
             if at < a.items.len() { let _ = try a.items.insert(at, item) } else { a.items.push(item) }
             save(mut a)
-            a.say("\"$t\" is back.", false)
+            a.say(if lost { "\"$t\" is back, without the keys that are used for something else now." } else { "\"$t\" is back." }, false)
         }
         .Stop { id } => a.todo.push(Do.Stop { id }),
         .OpenRunning { id } => a.todo.push(Do.OpenRunning { id }),
@@ -710,6 +760,7 @@ pub fn update(mut a: App, msg: Msg) {
         .UpdateLater => a.news.later = true,
         .ShowSheet => a.todo.push(Do.ShowSheet),
         .CloseToast => a.toast = "",
+        .CloseUndo => a.drop_undo(),
         .Sheet { uid } => run_from_sheet(mut a, uid),
         .CloseSheet => a.todo.push(Do.HideSheet),
         .SheetGroup { key } => open_group(mut a, key),
@@ -818,6 +869,7 @@ priv fn save_draft(mut a: App) {
     } else {
         match a.find(a.draft.uid) { .Some(i) => a.items[i] = a.draft.clone(), .None => a.items.push(a.draft.clone()) }
     }
+    a.forget_unused()
     a.page = .List
     a.query = ""
     a.pick = .Nothing
@@ -830,9 +882,9 @@ priv fn remove(mut a: App, uid: u32) {
     let was = a.items[i].clone()
     let _ = a.items.try_remove(i)
     save(mut a)
-    a.say("Deleted \"$t\".", false)
+    a.gone_group = .None
     a.gone = .Some(Gone { item: was, at: i })
-    a.toast_until = a.now + 9_000_000_000u64
+    a.offer_undo("Deleted \"$t\".")
 }
 
 // ---- keys ----

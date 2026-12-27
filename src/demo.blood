@@ -182,6 +182,7 @@ pub fn demo(view: str) -> App {
         "updating" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "byhand" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .ByHand, version: "10.14.125" } }
         "nofeed" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Failed, why: "Couldn't check for updates. Check your connection, or try later." } }
+        "twotoasts" => { update(mut a, Msg.Remove { uid: a.items[3].uid }); a.say("Copied.", false) }
         "toast" => a.say("Added 6 shortcuts. They're off until you turn them on.", false),
         "badtoast" => a.say("macOS didn't let Keymonk control Google Chrome. Allow it in Permissions, under Automation.", true),
         "new" => update(mut a, Msg.New),

@@ -37,6 +37,16 @@ pub struct Waiting {
 
 pub const MAX_JOBS: u64 = 40
 
+/// Sends a signal to a program and everything it started. Every command leads a group of its own, and the
+/// minus means all of it.
+/// False when nothing of it is left.
+pub fn signal_group(pid: u32, sig: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/kill")
+    for x in [sig.clone(), "--", "-$pid"] { std.sys.arg(mut cmd, x) }
+    let out: Result<std.sys.Output, std.sys.IoError> = try std.sys.Process.run_status(cmd)
+    match move out { .Ok(o) => o.status is .Code { code: 0 }, .Err(_) => false }
+}
+
 /// Starts a program with no shell in between. Answers why it couldn't, or "".
 pub fn start(mut jobs: Vec<Job>, step: keymonk.actions.Step, command: bool) -> str needs { std.sys.Process, std.sys.Clock } { start_with(mut jobs, step, command, "") }
 
