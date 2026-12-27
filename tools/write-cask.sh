@@ -1,9 +1,8 @@
 #!/bin/bash
-# Writes Casks/keymonk.rb for a release that's already on GitHub:
-#   tools/write-cask.sh 0.3.0 build/Keymonk-0.3.0-arm64.zip
+# Writes the Homebrew cask for a release that's already on GitHub, into a copy of the tap:
+#   tools/write-cask.sh 0.4.0 build/Keymonk-0.4.0-arm64.zip ../homebrew-tap
 set -euo pipefail
-version=$1 zip=$2
-cd "$(dirname "$0")/.."
+version=$1 zip=$2 tap=$3
 
 repo=${GITHUB_REPOSITORY:-vaibhavshn/keymonk}
 name=$(basename "$zip")
@@ -26,9 +25,9 @@ else
   url="  url \"https://github.com/$repo/releases/download/v#{version}/Keymonk-#{version}-arm64.zip\""
 fi
 
-mkdir -p Casks
-cat > Casks/keymonk.rb <<EOF
-# Written by tools/write-cask.sh on each release.
+mkdir -p "$tap/Casks"
+cat > "$tap/Casks/keymonk.rb" <<EOF
+# Written by Keymonk's release workflow.
 cask "keymonk" do
 ${before}  version "$version"
   sha256 "$sha"

@@ -1,0 +1,76 @@
+# Contributing to Keymonk
+
+Keymonk is written in [Blood](https://blood-lang.org) with its own UI library.
+
+## Build it
+
+You need an Apple silicon Mac with macOS 15 or newer, the Xcode Command Line Tools 16.3 or newer
+(`xcode-select --install`), and Blood 0.0.23:
+
+```sh
+mkdir -p ~/.local/blood && cd ~/.local/blood
+curl -fsSLO https://github.com/anomalyco/blood/releases/download/v0.0.23/blood-0.0.23-macos-arm64.tar.gz
+tar xzf blood-0.0.23-macos-arm64.tar.gz && export PATH="$HOME/.local/blood:$PATH"
+```
+
+Then, in this folder:
+
+```sh
+tools/make-app.sh
+ditto build/Keymonk.app /Applications/Keymonk.app
+open /Applications/Keymonk.app
+```
+
+Open it from Applications rather than from the build folder, because starting at login, permissions and
+updates all belong to the app in that place. The build is signed for your Mac only, so macOS may ask for
+permissions again after each one. `KEYMONK_SIGN="your identity" tools/make-app.sh` avoids that.
+
+To see any messages, run `/Applications/Keymonk.app/Contents/MacOS/keymonk` in Terminal.
+
+## Test it
+
+```sh
+blood pkg fetch
+blood test
+```
+
+`keymonk --screenshot out.png --view list-light` draws a page without opening a window. The names are in
+`src/demo.blood`.
+
+The tests can't press real keys, so try these by hand after changing `src/mac.blood`:
+
+- a shortcut fires while another app is in front
+- the menu bar icon opens the window, and its right click menu pauses and quits
+- dark mode, a new tab and a browser profile, with the browser open and closed
+- the recorder takes Command Q, Option E and F13, and explains why Command Space doesn't arrive
+- the leader panel opens, runs a letter, searches with Space and closes with Escape
+
+## Find your way around
+
+| File | What it holds |
+|---|---|
+| `src/keys.blood` | Shortcuts as text, as macOS key codes and as keycaps |
+| `src/actions.blood` | What each action does, planned as exact steps before anything runs |
+| `src/browsers.blood` | Browser profiles |
+| `src/store.blood` | The shortcuts file and clash checks |
+| `src/mac.blood` | Every call to macOS |
+| `src/model.blood` | The state, and what each click and key changes |
+| `src/updates.blood` | Finding, checking and installing new versions |
+| `src/run.blood`, `src/main.blood` | Running shortcuts, and the main loop |
+| `src/kit.blood`, `src/draw.blood`, `src/pages.blood` | The controls, pages and panels |
+| `tools/make-icon.py`, `tools/make-icons.py` | The app icon, and the Lucide icons as strokes |
+
+[How Keymonk works](docs/how-it-works.md) has the reasons behind the main choices.
+
+## Branches and releases
+
+Work happens on `dev`, and pull requests go there. A push to `main` with a new version runs
+`.github/workflows/release.yml`, which tests and builds Keymonk on a Mac, makes a GitHub release and updates
+the cask in [homebrew-tap](https://github.com/vaibhavshn/homebrew-tap).
+
+1. On `dev`, raise the version in `package.blood`, `src/model.blood` and `assets/Info.plist`.
+   `tools/version.sh` checks that they agree.
+2. Merge `dev` into `main`.
+
+The workflow needs a deploy key with write access to the tap, in a secret called `TAP_DEPLOY_KEY`. Without
+it the release is still made, and the cask has to be updated by hand with `tools/write-cask.sh`.

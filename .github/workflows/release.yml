@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      HAS_TAP_KEY: ${{ secrets.TAP_DEPLOY_KEY != '' }}
       BLOOD_VERSION: 0.0.23
       BLOOD_SHA256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
     steps:
@@ -66,15 +67,7 @@ jobs:
           open build/Keymonk.app
           sleep 5
           pgrep -x keymonk
-          screencapture -x build/started.png || true
           pkill -x keymonk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: started
-          path: build/started.png
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Release
         run: |
@@ -86,18 +79,32 @@ jobs:
           System Settings, Privacy & Security, with Open Anyway.
           EOF
 
-      - name: Point Homebrew at it
+      - name: Write the Homebrew cask and install from it
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git pull --ff-only origin main
-          tools/write-cask.sh "$VERSION" "build/Keymonk-$VERSION-arm64.zip"
-          git add Casks/keymonk.rb
-          git commit -m "Point Homebrew at Keymonk $VERSION"
-          git push origin HEAD:main
-
-      - name: Install it with Homebrew
-        run: |
-          brew tap "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE"
-          HOMEBREW_GITHUB_API_TOKEN="$GH_TOKEN" brew install --cask "$GITHUB_REPOSITORY/keymonk"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          tools/write-cask.sh "$VERSION" "build/Keymonk-$VERSION-arm64.zip" build/tap
+          git -C build/tap init --quiet --initial-branch main
+          git -C build/tap add . && git -C build/tap commit --quiet -m "Keymonk $VERSION"
+          brew tap vaibhavshn/tap "$PWD/build/tap"
+          HOMEBREW_GITHUB_API_TOKEN="$GH_TOKEN" brew install --cask vaibhavshn/tap/keymonk
           test "$(plutil -extract CFBundleShortVersionString raw /Applications/Keymonk.app/Contents/Info.plist)" = "$VERSION"
+
+      - uses: actions/checkout@v7
+        if: env.HAS_TAP_KEY == 'true'
+        with:
+          repository: vaibhavshn/homebrew-tap
+          ssh-key: ${{ secrets.TAP_DEPLOY_KEY }}
+          path: homebrew-tap
+
+      - name: Update the tap
+        run: |
+          if [[ "$HAS_TAP_KEY" != "true" ]]; then
+            echo "::warning::The tap still has the last version, because TAP_DEPLOY_KEY isn't set. See CONTRIBUTING.md."
+            exit 0
+          fi
+          cp build/tap/Casks/keymonk.rb homebrew-tap/Casks/keymonk.rb
+          cd homebrew-tap
+          git add Casks/keymonk.rb
+          git commit -m "Keymonk $VERSION"
+          git push

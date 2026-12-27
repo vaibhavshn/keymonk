@@ -1,0 +1,56 @@
+# How Keymonk works
+
+## Shortcuts
+
+Keymonk registers each shortcut with macOS through `RegisterEventHotKey`. macOS then calls it for those
+keys and no others, so it needs no permission and never sees other typing.
+
+## Tabs, windows and profiles
+
+`open -n` starts a second copy of an app, which is wrong for most of them, so Keymonk only uses it where
+the app expects it.
+
+- **New tabs** ask the running app through its own scripting commands: Safari, the Chrome family, iTerm2
+  and Ghostty. Firefox takes a request on its command line. Any other app gets Command T pressed for you,
+  which needs the Accessibility permission.
+- **Windows and profiles in Chrome's family and Firefox** use
+  `open -n -b <browser> --args --profile-directory="Profile 1" --new-window`. The second copy hands its
+  request to the browser that's already open and closes.
+- **A new tab in a chosen profile** isn't possible, because Chrome refuses its new tab page on the command
+  line. Use a new window, or a link, which opens as a tab.
+- **Safari profiles** have no known way to be opened from outside Safari.
+- **Firefox's newer profile switcher** keeps its profiles elsewhere. Keymonk lists the ones on Firefox's
+  `about:profiles` page.
+
+## Updates
+
+Ten seconds after it starts, and then once a day, Keymonk asks GitHub for the newest release. A newer one
+is downloaded to `~/Library/Caches/app.keymonk.Keymonk.update`, and it's only offered when:
+
+- the file comes from this project's releases and matches the SHA-256 checksum GitHub lists for it
+- it unpacks to Keymonk, in the version the release promised
+- `codesign` finds nothing changed since it was signed
+
+Choosing to restart moves the old app aside, puts the new one in its place and opens it. If macOS doesn't
+allow that, the old one goes back and Keymonk shows the new copy in the Finder.
+
+The Homebrew cask is marked `auto_updates`, so `brew upgrade` leaves updating to Keymonk.
+
+macOS sees each version as a new app until releases are signed with an Apple Developer ID, so it may ask
+for permissions again after an update.
+
+## Files Keymonk didn't write
+
+- An action that can change things stays off until you've seen all of it and allowed it. Keymonk remembers
+  a fingerprint of it in `~/Library/Application Support/Keymonk/allowed`.
+- Imported shortcuts arrive switched off and can't take keys you already use.
+- A file Keymonk can't read is left alone, and your last working shortcuts stay on.
+
+## Known limits
+
+- Commands run with your login shell (`zsh -lc`), which reads `.zprofile` but not `.zshrc`.
+- Keys that macOS or another app already took, such as Command Space, never reach the recorder. It says so
+  when that happens.
+- F1 to F12 act as brightness and sound keys unless you hold Fn too, or change that in System Settings
+  under Keyboard.
+- While you type in the leader panel, input methods such as Japanese aren't supported.
