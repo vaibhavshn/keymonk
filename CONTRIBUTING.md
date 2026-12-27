@@ -56,7 +56,8 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 | `src/mac.blood` | Every call to macOS |
 | `src/model.blood` | The state, and what each click and key changes |
 | `src/updates.blood` | Finding, checking and installing new versions |
-| `src/run.blood`, `src/main.blood` | Running shortcuts, and the main loop |
+| `src/run.blood`, `src/running.blood` | Running shortcuts, and what is still running |
+| `src/main.blood` | The windows and the main loop |
 | `src/kit.blood`, `src/draw.blood`, `src/pages.blood` | The controls, pages and panels |
 | `tools/make-icon.py`, `tools/make-icons.py` | The app icon, and the Lucide icons as strokes |
 
