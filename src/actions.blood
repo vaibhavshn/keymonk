@@ -140,6 +140,17 @@ pub fn Action.takes_profile(a: Action) -> bool {
     (a.kind == Kind.NewWindow || a.kind == Kind.OpenUrl) && keymonk.browsers.family(a.app_id) != keymonk.browsers.Family.Neither
 }
 
+/// Opening the app or a tab in it can't choose a profile, but a new window can.
+pub fn Action.could_take_profile(a: Action) -> bool {
+    (a.kind == Kind.OpenApp || a.kind == Kind.NewTab) && keymonk.browsers.family(a.app_id) != keymonk.browsers.Family.Neither
+}
+
+/// A window in a browser profile is the same action as a new window, but people look for it by name.
+pub fn Action.is_profile(a: Action) -> bool { a.kind == Kind.NewWindow && a.takes_profile() && !a.profile.is_empty() }
+
+pub const PROFILE_TITLE: str = "Open a browser profile"
+pub const PROFILE_ABOUT: str = "Chrome, Brave, Edge, Vivaldi or Firefox."
+
 /// The label of the one text the action needs, or "" when it needs none.
 pub fn Kind.value_label(k: Kind) -> str {
     match k {

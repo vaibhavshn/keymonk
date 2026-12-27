@@ -71,7 +71,7 @@ test "there is no glass off a Mac" {
     provide { keymonk.mac.Objc } { assert keymonk.mac.glass_sidebar("Keymonk", SIDE_W, LIGHT.main).is_none() }
 }
 
-test "draws the editor in every state" { for v in ["new", "apps", "record", "holding", "taken", "edit", "profiles", "command", "clash", "press"] { draws(v) } }
+test "draws the editor in every state" { for v in ["new", "apps", "record", "holding", "taken", "edit", "kinds", "browser", "profiles", "command", "clash", "press"] { draws(v) } }
 
 test "draws the leader panel" { for v in ["sheet", "sheetsearch", "sheetnote", "sheet-light"] { draws(v) } }
 

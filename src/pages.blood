@@ -83,7 +83,7 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         // What to do.
         v.col("do", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "Do this")
-            chooser(a, t, mut v, "kind", act.kind.title(), act.kind.about(), w, Msg.OpenPick { pick: .Action }) { mut v => tile(t, mut v, "f", act.kind, 24.0, false) }
+            chooser(a, t, mut v, "kind", if act.is_profile() { keymonk.actions.PROFILE_TITLE } else { act.kind.title() }, if act.is_profile() { "In a new window." } else { act.kind.about() }, w, Msg.OpenPick { pick: .Action }) { mut v => tile(t, mut v, "f", act.kind, 24.0, false) }
             if act.kind.wants_app() || act.kind.app_optional() {
                 let named = if act.app.is_empty() { act.app_id.clone() } else { act.app.clone() }
                 let shown = if !named.is_empty() { named } else if act.kind.wants_app() { "Choose an app" } else if act.kind == keymonk.actions.Kind.OpenUrl { "Your usual browser" } else { "The usual app" }
@@ -91,8 +91,8 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                     if act.app_id.is_empty() { v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", if act.kind == keymonk.actions.Kind.OpenUrl { "globe" } else { "app-window" }, 15.0, c(t.dim)) } } else { app_face(a, t, mut v, "f", act.app_id, 22.0) }
                 }
             }
-            if act.takes_profile() {
-                chooser(a, t, mut v, "profile", if act.profile.is_empty() { "The last profile you used" } else { "Profile: ${act.profile_label()}" }, "", w, Msg.OpenPick { pick: .Profile }) { mut v =>
+            if act.takes_profile() || act.could_take_profile() {
+                chooser(a, t, mut v, "profile", if act.could_take_profile() { "Choose a profile" } else if act.profile.is_empty() { "The last profile you used" } else { "Profile: ${act.profile_label()}" }, if act.could_take_profile() { "Opens it in a new window." } else { "" }, w, Msg.OpenPick { pick: .Profile }) { mut v =>
                     v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "user-round", 15.0, c(t.dim)) }
                 }
             }
@@ -160,7 +160,7 @@ priv fn app_face(a: App, t: Theme, mut v: ui.View<Msg>, key: str, id: str, size:
 // ---- choosing an action, an app or a profile ----
 
 priv fn pick_page(a: App, t: Theme, mut v: ui.View<Msg>) {
-    let title = match a.pick { .Action => if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => "Choose an app", _ => "Choose a profile" }
+    let title = match a.pick { .Action => if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, _ => "Choose a profile" }
     head(a, t, mut v, title, true, 230.0) { mut v =>
         if a.pick != Pick.Profile { search_field(t, mut v, "pick", "Search", a.pick_query, std.num.clamp(main_w(a) - 330.0, 120.0, 190.0), BUTTON_H, Msg.PickQuery { text: "" }, { move s => Msg.PickQuery { text: s } }) }
     }
@@ -189,22 +189,37 @@ priv fn action_list(a: App, t: Theme, mut v: ui.View<Msg>) {
             let n: u64 = 0
             for k in keymonk.actions.all() {
                 n += 1
-                if k.group() != g || !matches(a.pick_query, "${k.title()} ${k.about()} ${g.title()}") { continue }
+                if k.group() != g { continue }
+                let shown = matches(a.pick_query, "${k.title()} ${k.about()} ${g.title()}")
+                // A profile is a new window with one more choice, but it has a line of its own.
+                let profile = k == keymonk.actions.Kind.NewWindow && matches(a.pick_query, "${keymonk.actions.PROFILE_TITLE} ${keymonk.actions.PROFILE_ABOUT} ${g.title()}")
+                if !shown && !profile { continue }
                 if !titled {
                     titled = true
                     v.row(g.title(), ui.Box { w: .Fill, h: px(if any { 34.0 } else { 22.0 }), align: .End, pad: ui.Insets { left: 8.0, bottom: 5.0 } }) { mut v => tx(mut v, "t", g.title(), c(t.dim), 11.0, ui.FACE_MEDIUM) }
                     any = true
                 }
-                pick_row(t, mut v, "kind", n, 40.0, a.draft.uid != 0u32 && a.draft.action.kind == k, Msg.PickKind { kind: k }) { mut v =>
+                if shown { pick_row(t, mut v, "kind", n, 40.0, a.draft.uid != 0u32 && a.draft.action.kind == k && !a.draft.action.is_profile(), Msg.PickKind { kind: k }) { mut v =>
                     tile(t, mut v, "f", k, 24.0, false)
                     v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                         txf(mut v, "n", k.title(), c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0)
                         txf(mut v, "d", k.about(), c(t.faint), 11.0, ui.FACE_REGULAR, w - 90.0)
                     }
-                }
+                } }
+                if profile { profile_row(a, t, mut v, w) }
             }
         }
         if !any { nothing_found(a, t, mut v) }
+    }
+}
+
+priv fn profile_row(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
+    pick_row(t, mut v, "kind-profile", 0, 40.0, a.draft.uid != 0u32 && a.draft.action.is_profile(), Msg.PickBrowserProfile) { mut v =>
+        v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "user-round", 17.0, c(t.text)) }
+        v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            txf(mut v, "n", keymonk.actions.PROFILE_TITLE, c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0)
+            txf(mut v, "d", keymonk.actions.PROFILE_ABOUT, c(t.faint), 11.0, ui.FACE_REGULAR, w - 90.0)
+        }
     }
 }
 
@@ -233,6 +248,7 @@ priv fn app_list(a: App, t: Theme, mut v: ui.View<Msg>) {
         }
         if rows.is_empty() {
             if a.apps.is_empty() { v.row("wait", ui.Box { w: .Fill, h: px(120.0), align: .Center, justify: .Center }) { mut v => tx(mut v, "t", if a.apps_read { "No apps found in the Applications folders" } else { "Looking for apps" }, c(t.dim), FONT, ui.FACE_REGULAR) } }
+            else if a.for_profile && a.pick_query.is_empty() { v.row("none", ui.Box { w: .Fill, h: px(120.0), align: .Center, justify: .Center }) { mut v => tx(mut v, "t", "No browser with profiles found", c(t.dim), FONT, ui.FACE_REGULAR) } }
             else { nothing_found(a, t, mut v) }
         }
     }

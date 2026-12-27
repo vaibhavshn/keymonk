@@ -47,6 +47,45 @@ test "an app action asks for the app, then the keys" {
     assert a.draft.action.profile.is_empty()
 }
 
+test "a browser profile can be chosen from the list of actions" {
+    let a = demo_empty()
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickBrowserProfile)
+    assert a.pick == Pick.App && a.for_profile
+    // Only browsers with profiles are offered.
+    let rows = a.app_rows()
+    assert !rows.is_empty() && rows.len() < a.apps.len()
+    for i in rows { assert keymonk.browsers.family(a.apps[i].id) != keymonk.browsers.Family.Neither }
+    a.pick_query = "chrome"
+    update(mut a, Msg.PickApp { index: a.app_rows()[0] })
+    assert a.pick == Pick.Profile && a.rec == Rec.Off
+    a.profiles = [keymonk.browsers.Profile { key: "Profile 1", name: "Work" }]
+    update(mut a, Msg.PickProfile { index: 0 })
+    assert a.pick == Pick.Nothing && a.rec == Rec.Keys && a.draft.action.is_profile()
+    assert a.draft.title() == "New Work window in Google Chrome"
+    // The next app picker shows every app again.
+    update(mut a, Msg.OpenPick { pick: .App })
+    assert !a.for_profile && a.app_rows().len() == a.apps.len()
+}
+
+test "every browser action offers its profiles" {
+    let a = demo_empty()
+    for k in [keymonk.actions.Kind.OpenApp, keymonk.actions.Kind.NewTab] {
+        update(mut a, Msg.New)
+        a.draft.action = keymonk.actions.Action { kind: k, app: "Google Chrome", app_id: "com.google.Chrome" }
+        assert a.draft.action.could_take_profile() && !a.draft.action.takes_profile()
+        update(mut a, Msg.OpenPick { pick: .Profile })
+        a.profiles = [keymonk.browsers.Profile { key: "Default", name: "Home" }]
+        // Leaving it at the last one used keeps the action as it was.
+        update(mut a, Msg.PickNoProfile)
+        assert a.draft.action.kind == k
+        update(mut a, Msg.PickProfile { index: 0 })
+        assert a.draft.action.kind == keymonk.actions.Kind.NewWindow && a.draft.action.profile == "Default"
+    }
+    let s = keymonk.actions.Action { kind: .OpenApp, app: "Safari", app_id: "com.apple.Safari" }
+    assert !s.could_take_profile() && !s.takes_profile()
+}
+
 test "an unfinished or clashing shortcut isn't saved" {
     let a = app()
     update(mut a, Msg.New)

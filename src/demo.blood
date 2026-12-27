@@ -117,6 +117,8 @@ pub fn demo(view: str) -> App {
         "taken" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .DarkMode }); a.rec_note = "That didn't reach Keymonk"; a.rec_hint = true }
         "edit" => { if chrome { update(mut a, Msg.Edit { uid: a.items[2].uid }) } }
         "profiles" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.profiles = [keymonk.browsers.Profile { key: "Default", name: "Personal" }, keymonk.browsers.Profile { key: "Profile 1", name: "Work" }, keymonk.browsers.Profile { key: "Profile 3", name: "Client demos" }]; a.pick = .Profile }
+        "kinds" => { update(mut a, Msg.New); a.pick = .Action }
+        "browser" => { if chrome { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.draft.action.kind = .OpenApp; a.draft.action.profile = ""; a.draft.action.profile_name = ""; a.draft.name = "" } }
         "command" => { update(mut a, Msg.Edit { uid: a.items[5].uid }) }
         "clash" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.draft.keys = keymonk.keys.parse("cmd+t"); a.draft.action.value = "" }
         "press" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); update(mut a, Msg.PickKind { kind: .PressKeys }); a.draft.action.value = "cmd+shift+p" }

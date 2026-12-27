@@ -70,6 +70,7 @@ pub enum Msg {
     PickNoApp
     PickProfile { index: u64 }
     PickNoProfile
+    PickBrowserProfile
     Record { rec: Rec }
     Clear { rec: Rec }
     Name { text: str }
@@ -152,6 +153,8 @@ pub struct App {
     pub apps: Vec<AppEntry> = []
     pub apps_read: bool = false
     pub profiles: Vec<keymonk.browsers.Profile> = []
+    /// Choosing a browser profile: the app list shows only browsers that have them, and the profiles come next.
+    pub for_profile: bool = false
     /// Shortcuts macOS uses itself.
     pub system: Vec<keymonk.keys.Chord> = []
     /// Shortcuts macOS turned down, usually because another app has them.
@@ -257,7 +260,7 @@ pub fn App.sheet_rows(a: App) -> Vec<u64> {
 
 pub fn App.app_rows(a: App) -> Vec<u64> {
     let out: Vec<u64> = []
-    for i in 0..a.apps.len() { if matches(a.pick_query, a.apps[i].name) { out.push(i) } }
+    for i in 0..a.apps.len() { if matches(a.pick_query, a.apps[i].name) && (!a.for_profile || keymonk.browsers.family(a.apps[i].id) != keymonk.browsers.Family.Neither) { out.push(i) } }
     out
 }
 
@@ -376,6 +379,7 @@ pub fn update(mut a: App, msg: Msg) {
             a.draft.action.app_id = a.apps[index].id.clone()
             a.pick = .Nothing
             a.profiles.clear()
+            if a.for_profile { open_pick(mut a, Pick.Profile); return }
             if a.draft.action.takes_profile() { a.todo.push(Do.ReadProfiles) }
             after_pick(mut a)
         }
@@ -384,9 +388,26 @@ pub fn update(mut a: App, msg: Msg) {
             if index >= a.profiles.len() { return }
             a.draft.action.profile = a.profiles[index].key.clone()
             a.draft.action.profile_name = a.profiles[index].name.clone()
+            // Browsers open a profile as a window of its own.
+            if a.draft.action.could_take_profile() { a.draft.action.kind = .NewWindow }
             a.pick = .Nothing
+            after_pick(mut a)
         }
-        .PickNoProfile => { a.draft.action.profile = ""; a.draft.action.profile_name = ""; a.pick = .Nothing }
+        .PickNoProfile => { a.draft.action.profile = ""; a.draft.action.profile_name = ""; a.pick = .Nothing; after_pick(mut a) }
+        .PickBrowserProfile => {
+            let old = a.draft.action.clone()
+            let keep = keymonk.browsers.family(old.app_id) != keymonk.browsers.Family.Neither
+            a.draft.action = keymonk.actions.Action {
+                kind: .NewWindow,
+                app: if keep { old.app.clone() } else { "" },
+                app_id: if keep { old.app_id.clone() } else { "" },
+                profile: if keep { old.profile.clone() } else { "" },
+                profile_name: if keep { old.profile_name.clone() } else { "" },
+            }
+            a.tried = false
+            open_pick(mut a, if keep { Pick.Profile } else { Pick.App })
+            a.for_profile = true
+        }
         .Record { rec } => {
             // A click on a box that already waits must not stop it: a new shortcut starts waiting
             // by itself, and clicking the box is what anyone does next.
@@ -464,6 +485,7 @@ pub fn update(mut a: App, msg: Msg) {
 priv fn open_pick(mut a: App, pick: Pick) {
     a.pick = pick
     a.pick_query = ""
+    a.for_profile = false
     if pick == Pick.App { a.todo.push(Do.ReadApps) }
     if pick == Pick.Profile { a.todo.push(Do.ReadProfiles) }
     if pick != Pick.Profile { a.todo.push(Do.Focus { id: "pick" }) }
