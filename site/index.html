@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Keymonk: custom keyboard shortcuts for Mac</title>
 <meta name="description" content="Set your own keyboard shortcuts on a Mac to open apps, switch browser profiles, toggle dark mode and run commands. Free and open source.">
+<link rel="canonical" href="https://vaibhavshinde.com/keymonk">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="application-name" content="Keymonk">
 <meta name="theme-color" content="#e6effc" media="(prefers-color-scheme: light)">
@@ -12,9 +13,10 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Keymonk">
 <meta property="og:locale" content="en_US">
+<meta property="og:url" content="https://vaibhavshinde.com/keymonk">
 <meta property="og:title" content="Keymonk: custom keyboard shortcuts for Mac">
 <meta property="og:description" content="Open apps, switch browser profiles, toggle dark mode and run commands from keys you choose. Free and open source.">
-<meta property="og:image" content="og.png">
+<meta property="og:image" content="https://vaibhavshinde.com/keymonk/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -22,7 +24,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Keymonk: custom keyboard shortcuts for Mac">
 <meta name="twitter:description" content="Open apps, switch browser profiles, toggle dark mode and run commands from keys you choose. Free and open source.">
-<meta name="twitter:image" content="og.png">
+<meta name="twitter:image" content="https://vaibhavshinde.com/keymonk/og.png">
 <meta name="twitter:image:alt" content="Keymonk. The words Your Mac, on your own keys, beside three balanced keys and a keyboard with Control, Option and C pressed.">
 <script type="application/ld+json">
 {
@@ -30,15 +32,23 @@
   "@type": "SoftwareApplication",
   "name": "Keymonk",
   "description": "Set your own keyboard shortcuts on a Mac to open apps, switch browser profiles, toggle dark mode and run commands. Free and open source.",
+  "url": "https://vaibhavshinde.com/keymonk",
+  "image": "https://vaibhavshinde.com/keymonk/og.png",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "macOS 15 or later",
   "license": "https://opensource.org/license/mit",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
+<!-- Files here load relative to the page, so /keymonk has to read as /keymonk/. This comes before the first one. -->
+<script>if(/\/keymonk$/.test(location.pathname))history.replaceState(null,"",location.pathname+"/"+location.search+location.hash)</script>
+<link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="favicon-32x32.png" type="image/png" sizes="32x32">
+<link rel="icon" href="favicon-96x96.png" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
 <link rel="preload" href="fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>try{const t=localStorage.getItem("look");if(t)document.documentElement.dataset.theme=t}catch{}</script>
 </head>

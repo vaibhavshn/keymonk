@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="100 100 824 824">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DFE9FA"/><stop offset="1" stop-color="#AFC8F0"/></linearGradient></defs>
 <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
 <ellipse cx="512" cy="792" rx="270" ry="26" fill="#0B1E40" opacity="0.16"/>
