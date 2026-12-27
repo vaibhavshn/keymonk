@@ -73,6 +73,13 @@ KINDS = [
     "clipboard-paste",
     "scroll-text",
     "layers",
+    "code",
+    "git-branch",
+    "music",
+    "message-circle",
+    "house",
+    "briefcase",
+    "star",
 ]
 
 def arc_to_cubics(x1, y1, rx, ry, phi, fa, fs, x2, y2):

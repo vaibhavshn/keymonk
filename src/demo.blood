@@ -54,6 +54,36 @@ pub fn demo_full() -> App {
     a
 }
 
+/// The full list, with some of it in groups and the window keys behind W.
+pub fn demo_groups(mut a: App) {
+    a.may_move = true
+    a.items[2].leader = "b"
+    let more = [
+        item("", "p", keymonk.actions.Action { kind: .RunCommand, value: "git pull --rebase", folder: "~/code/shop" }),
+        item("", "s", keymonk.actions.Action { kind: .RunCommand, value: "git status", folder: "~/code/shop" }),
+        item("", "o", keymonk.actions.Action { kind: .OpenUrl, value: "https://github.com" }),
+        item("", "k", keymonk.actions.Action { kind: .VolumeUp }),
+        item("", "j", keymonk.actions.Action { kind: .VolumeDown }),
+        item("", "m", keymonk.actions.Action { kind: .Mute }),
+    ]
+    a.set.groups = [
+        keymonk.store.Group { uid: 40u32, key: "g", name: "Git", icon: "git-branch", keys: keymonk.keys.parse("ctrl+alt+g") },
+        keymonk.store.Group { uid: 41u32, key: "s", name: "Sound", icon: "volume-2", stay: true },
+    ]
+    for i in 0..more.len() {
+        let n = more[i].clone()
+        n.uid = a.next_uid
+        a.next_uid += 1u32
+        n.group = if i < 3 { "g" } else { "s" }
+        if n.action.risky() { a.allowed.push(n.action.fingerprint()) }
+        a.items.push(n)
+    }
+    a.set.windows = true
+    a.set.moves[16].keys = .None
+    a.set.groups.push(keymonk.store.Group { uid: 42u32, key: "w", name: "Windows", icon: "app-window" })
+    put_moves_in(mut a, "w")
+}
+
 /// Very long words, odd characters and every kind of trouble at once.
 pub fn demo_trouble() -> App {
     let a = demo_full()
@@ -146,6 +176,24 @@ pub fn demo(view: str) -> App {
         }
         "quiet" | "quietset" => { update(mut a, Msg.New); if name == "quietset" { a.names = ["Do Not Disturb"] }; a.names_read = true; update(mut a, Msg.PickKind { kind: .DoNotDisturb }) }
         "paste" | "pastelines" => { update(mut a, Msg.New); a.may_press = name == "pastelines"; update(mut a, Msg.PickKind { kind: .PasteText }); a.draft.action.value = if name == "paste" { "hello@example.com" } else { "Hi,\n\nThanks for the report. Could you share:\n\n1. the version you're on\n2. the steps that lead to it\n\nBest" } }
+        "group" | "groupnew" | "groupkey" | "grouppick" | "groupedit" | "groupleader" | "groupwindows" | "grouplist" | "sheetgroups" | "sheetgroup" | "sheetstay" | "sheetall" | "groupgone" => {
+            demo_groups(mut a)
+            match name {
+                "groupleader" => a.page = .Leader,
+                "group" => update(mut a, Msg.EditGroup { key: "g" }),
+                "groupnew" => { a.page = .Leader; update(mut a, Msg.NewGroup); update(mut a, Msg.SaveGroup) }
+                "groupkey" => { a.page = .Leader; update(mut a, Msg.NewGroup); a.group.name = "Music"; a.rec = .GroupLetter; a.rec_note = "W already opens the group \"Windows\"." }
+                "grouppick" => { update(mut a, Msg.Edit { uid: a.items[12].uid }); update(mut a, Msg.ChooseGroup) }
+                "groupedit" => update(mut a, Msg.Edit { uid: a.items[12].uid }),
+                "groupwindows" => a.page = .Windows,
+                "groupgone" => { update(mut a, Msg.EditGroup { key: "g" }); update(mut a, Msg.DeleteGroup) }
+                "sheetgroups" => a.sheet = Sheet { open: true },
+                "sheetgroup" => a.sheet = Sheet { open: true, group: "w" },
+                "sheetstay" => a.sheet = Sheet { open: true, group: "s", ran: a.items[15].uid },
+                "sheetall" => a.sheet = Sheet { open: true, search: true, query: "git", at: 1 },
+                _ => {}
+            }
+        }
         "windows" | "windowsoff" | "windowsask" | "windowsclash" | "windowssheet" => {
             a.page = .Windows
             a.set.windows = name != "windowsoff"

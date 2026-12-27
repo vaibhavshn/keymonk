@@ -11,11 +11,38 @@ pub struct Shortcut {
     pub cap: str = ""
     /// The single key pressed after the leader, as a key name such as "s", or "".
     pub leader: str = ""
+    /// The key of the group it's in, pressed before that one, or "".
+    pub group: str = ""
     pub on: bool = true
     pub action: keymonk.actions.Action
 }
 
 pub fn Shortcut.title(s: Shortcut) -> str { if s.name.trim().is_empty() { s.action.default_name() } else { s.name.trim() } }
+
+/// The keys after the leader, one space between: "s", "w h" or "".
+pub fn Shortcut.after(s: Shortcut) -> str { if s.leader.is_empty() || s.group.is_empty() { s.leader.clone() } else { "${s.group} ${s.leader}" } }
+
+/// A set of shortcuts behind one key after the leader.
+pub struct Group {
+    pub uid: u32 = 0u32
+    /// The key that opens it, as a key name such as "w". Its shortcuts name it by this.
+    pub key: str = ""
+    pub name: str = ""
+    pub icon: str = ""
+    /// A shortcut that opens the panel straight in this group.
+    pub keys: Option<keymonk.keys.Chord> = .None
+    pub cap: str = ""
+    /// The panel stays open after a key, for pressing several in a row.
+    pub stay: bool = false
+}
+
+pub fn Group.title(g: Group) -> str { if g.name.trim().is_empty() { cap_text(g.key) } else { g.name.trim() } }
+
+/// What a key says on the keyboard.
+pub fn cap_text(key: str) -> str { match keymonk.keys.code_of(key) { .Some(k) => keymonk.keys.cap_of(k), .None => key.clone() } }
+
+/// The icons a group can have; the first is what one gets without asking.
+pub const GROUP_ICONS: [str; 16] = ["folder", "app-window", "columns-2", "globe", "terminal", "code", "git-branch", "music", "volume-2", "message-circle", "pencil", "clipboard", "monitor", "house", "briefcase", "star"]
 
 @derive(Copy, Eq)
 pub enum Look { System, Light, Dark }
@@ -34,6 +61,12 @@ pub struct Settings {
     pub windows: bool = false
     /// Those keys: a shortcut for each place a window can go.
     pub moves: Vec<Shortcut> = []
+    pub groups: Vec<Group> = []
+}
+
+pub fn Settings.group(set: Settings, key: str) -> Option<Group> {
+    for g in set.groups { if g.key == key { return .Some(g.clone()) } }
+    .None
 }
 
 /// Option K. macOS uses it only to type a character, ˚ on a US keyboard.
@@ -57,7 +90,7 @@ pub fn Shortcut.moves(s: Shortcut) -> bool { s.action.kind == keymonk.actions.Ki
 /// Whether it still has the keys it came with.
 priv fn is_usual(s: Shortcut) -> bool {
     let .Some(p) = keymonk.windows.from_id(s.action.value) else { return false }
-    s.leader.is_empty() && s.keys == keymonk.keys.parse(p.keys())
+    s.leader.is_empty() && s.group.is_empty() && s.keys == keymonk.keys.parse(p.keys())
 }
 
 /// Whether any window key was changed.
@@ -107,6 +140,18 @@ pub fn parse(text: str) -> Reading {
         set.terminal = text_of(t, "terminal")
         set.windows = t.get_bool("windows") ?? false
     }
+    if root.get_array("group") is .Some(list) {
+        for t in list {
+            let name = text_of(t, "name").trim().clone()
+            let raw = keymonk.keys.lower(text_of(t, "key").trim().clone())
+            let key = one_key(raw)
+            let where = if name.is_empty() { "Group ${set.groups.len() + 1}" } else { "Group $name" }
+            if key.is_empty() { problems.push(if raw.is_empty() { "$where has no key." } else { "$where: \"$raw\" can't follow the leader key." }); continue }
+            if set.group(key) is .Some(g) { problems.push("$where: \"$key\" already opens the group ${g.title()}."); continue }
+            let icon = text_of(t, "icon")
+            set.groups.push(Group { key, name, icon: if known_icon(icon) { icon } else { GROUP_ICONS[0].clone() }, keys: chord_of(t, "keys", where, .None, mut problems), cap: text_of(t, "key_label"), stay: t.get_bool("stay_open") ?? false })
+        }
+    }
     if root.get_array("window") is .Some(list) {
         for t in list {
             let place = text_of(t, "place")
@@ -116,7 +161,9 @@ pub fn parse(text: str) -> Reading {
             let where = "Windows, ${set.moves[i].title()}"
             set.moves[i].keys = chord_of(t, "keys", where, set.moves[i].keys, mut problems)
             set.moves[i].cap = text_of(t, "key_label")
-            set.moves[i].leader = leader_of(t, where, mut problems)
+            let (group, key) = leader_of(t, where, mut set.groups, mut problems)
+            set.moves[i].group = group
+            set.moves[i].leader = key
         }
     }
     let items: Vec<Shortcut> = []
@@ -131,7 +178,7 @@ pub fn parse(text: str) -> Reading {
                 problems.push(if id.is_empty() { "$where has no action." } else { "$where: Keymonk doesn't know the action \"$id\"." })
                 continue
             }
-            let lead_name = leader_of(t, where, mut problems)
+            let (group, lead_name) = leader_of(t, where, mut set.groups, mut problems)
             let steps: Vec<keymonk.actions.Action> = []
             if kind == keymonk.actions.Kind.Chain { if t.get_array("step") is .Some(parts) {
                 for p in parts {
@@ -148,6 +195,7 @@ pub fn parse(text: str) -> Reading {
                 keys: chord_of(t, "keys", where, .None, mut problems),
                 cap: text_of(t, "key_label"),
                 leader: lead_name,
+                group,
                 on: t.get_bool("on") ?? true,
                 action: action_of(t, kind, steps),
             })
@@ -156,14 +204,31 @@ pub fn parse(text: str) -> Reading {
     Reading.Ok { file: File { settings: set, items, problems } }
 }
 
-/// The key after the leader, or "" without one that works.
-priv fn leader_of(t: toml.Value, where: str, mut problems: Vec<str>) -> str {
+priv fn known_icon(name: str) -> bool { for x in GROUP_ICONS { if x == name { return true } }; false }
+
+/// One key that can follow the leader, by its usual name, or "".
+priv fn one_key(raw: str) -> str {
+    let name = match keymonk.keys.code_of(raw) { .Some(c) => keymonk.keys.name_of(c) ?? "", .None => "" }
+    if leader_ok(name) { name } else { "" }
+}
+
+/// The group and the key after the leader, each "" without one that works. A group that isn't in the
+/// file is made here, so a shortcut that names it still works.
+priv fn leader_of(t: toml.Value, where: str, mut groups: Vec<Group>, mut problems: Vec<str>) -> (str, str) {
     let lead = keymonk.keys.lower(text_of(t, "after_leader").trim().clone())
-    if lead.is_empty() { return "" }
-    let name = match keymonk.keys.code_of(lead) { .Some(c) => keymonk.keys.name_of(c) ?? "", .None => "" }
-    if leader_ok(name) { return name }
-    problems.push("$where: \"$lead\" can't follow the leader key.")
-    ""
+    let parts: Vec<str> = []
+    for w in lead.split(" ") { if !w.is_empty() { parts.push(w.clone()) } }
+    if parts.is_empty() { return ("", "") }
+    if parts.len() > 2 { problems.push("$where: \"$lead\" is too long. After the leader come at most a group's key and one more."); return ("", "") }
+    let key = one_key(parts[parts.len() - 1])
+    let group = if parts.len() == 2 { one_key(parts[0]) } else { "" }
+    if key.is_empty() || (parts.len() == 2 && group.is_empty()) { problems.push("$where: \"$lead\" can't follow the leader key."); return ("", "") }
+    if !group.is_empty() {
+        let there = false
+        for g in groups { if g.key == group { there = true } }
+        if !there { groups.push(Group { key: group.clone(), name: cap_text(group), icon: GROUP_ICONS[0].clone() }) }
+    }
+    (group, key)
 }
 
 /// Single keys that make sense after the leader. Space, Escape and Tab belong to the panel.
@@ -212,6 +277,15 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
     out.push_str(if set.updates { "updates = true\n" } else { "updates = false\n" })
     if !set.terminal.is_empty() { line(mut out, "terminal", set.terminal) }
     if set.windows { out.push_str("windows = true\n") }
+    for g in set.groups {
+        out.push_str("\n[[group]]\n")
+        line(mut out, "key", g.key)
+        line(mut out, "name", g.title())
+        line(mut out, "icon", g.icon)
+        if g.keys is .Some(c) { line(mut out, "keys", c.text()) }
+        if !g.cap.is_empty() { line(mut out, "key_label", g.cap) }
+        if g.stay { out.push_str("stay_open = true\n") }
+    }
     // Only the ones that differ from the usual keys.
     for s in set.moves {
         if is_usual(s) { continue }
@@ -219,14 +293,14 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
         line(mut out, "place", s.action.value)
         line(mut out, "keys", match s.keys { .Some(c) => c.text(), .None => "none" })
         if !s.cap.is_empty() { line(mut out, "key_label", s.cap) }
-        if !s.leader.is_empty() { line(mut out, "after_leader", s.leader) }
+        if !s.leader.is_empty() { line(mut out, "after_leader", s.after()) }
     }
     for s in items {
         out.push_str("\n[[shortcut]]\n")
         if !s.name.trim().is_empty() { line(mut out, "name", s.name.trim()) }
         if s.keys is .Some(c) { line(mut out, "keys", c.text()) }
         if !s.cap.is_empty() { line(mut out, "key_label", s.cap) }
-        if !s.leader.is_empty() { line(mut out, "after_leader", s.leader) }
+        if !s.leader.is_empty() { line(mut out, "after_leader", s.after()) }
         write_action(mut out, s.action)
         if !s.on { out.push_str("on = false\n") }
         for x in s.action.steps { out.push_str("\n[[shortcut.step]]\n"); write_action(mut out, x) }
@@ -301,6 +375,7 @@ pub fn clash(c: keymonk.keys.Chord, skip: u32, items: Vec<Shortcut>, set: Settin
     if set.windows { for s in set.moves {
         if s.uid != skip && s.keys == .Some(c) { return .Some(Clash { text: "Already used for \"${s.title()}\" under Windows.", hard: true }) }
     } }
+    for g in set.groups { if g.uid != skip && g.keys == .Some(c) { return .Some(Clash { text: "Already opens the group \"${g.title()}\".", hard: true }) } }
     if skip != LEADER_ID && set.leader == .Some(c) { return .Some(Clash { text: "Already used as the leader key.", hard: true }) }
     if skip != PAUSE_ID && set.pause == .Some(c) { return .Some(Clash { text: "Already used to pause Keymonk.", hard: true }) }
     for k in system { if k == c { return .Some(Clash { text: "macOS uses ${c.words()} too. Change it there, or pick another.", hard: false }) } }
@@ -309,9 +384,12 @@ pub fn clash(c: keymonk.keys.Chord, skip: u32, items: Vec<Shortcut>, set: Settin
     .None
 }
 
-pub fn leader_clash(key: str, skip: u32, items: Vec<Shortcut>) -> Option<Clash> {
+/// Whether something else already has this key: inside `group`, or right after the leader when that's "".
+/// Only there do the groups' own keys count.
+pub fn leader_clash(group: str, key: str, skip: u32, items: Vec<Shortcut>, groups: Vec<Group>) -> Option<Clash> {
     if key.is_empty() { return .None }
-    for s in items { if s.uid != skip && s.leader == key { return .Some(Clash { text: "\"${s.title()}\" already uses this letter.", hard: true }) } }
+    if group.is_empty() { for g in groups { if g.uid != skip && g.key == key { return .Some(Clash { text: "${cap_text(key)} already opens the group \"${g.title()}\".", hard: true }) } } }
+    for s in items { if s.uid != skip && s.leader == key && s.group == group { return .Some(Clash { text: "\"${s.title()}\" already uses this letter.", hard: true }) } }
     .None
 }
 

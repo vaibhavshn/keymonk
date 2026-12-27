@@ -77,9 +77,14 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 tx(mut v, "a", "or", c(t.faint), FONT, ui.FACE_REGULAR)
                 match a.set.leader { .Some(l) => keycaps(t, mut v, "lk", l.caps(), false, false), .None => tx(mut v, "nl", "the leader key", c(t.dim), FONT, ui.FACE_REGULAR) }
                 tx(mut v, "b", "then", c(t.faint), FONT, ui.FACE_REGULAR)
-                recorder(a, t, mut v, "letter", .Letter, letter_caps(s.leader), "One key", "Press one key", std.num.clamp(w - 250.0, 90.0, 190.0), false, true)
+                // A narrow window gives the group a line of its own.
+                if w >= 420.0 { group_button(a, t, mut v, "group", s.group, "No group", std.num.min(164.0, w - 286.0)) }
+                if w >= 420.0 && !s.group.is_empty() { tx(mut v, "c", "then", c(t.faint), FONT, ui.FACE_REGULAR) }
+                recorder(a, t, mut v, "letter", .Letter, letter_caps(s.leader), "One key", "Press a key", 108.0, false, true)
             }
+            if w < 420.0 { v.row("lead2", ui.Box { w: .Fill, h: px(32.0), align: .Center, gap: 10.0 }) { mut v => tx(mut v, "a", "in", c(t.faint), FONT, ui.FACE_REGULAR); group_button(a, t, mut v, "group", s.group, "No group", std.num.min(190.0, w - 24.0)) } }
             if a.rec == Rec.Letter && !a.rec_note.is_empty() { note(t, mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
+            else if a.rec != Rec.Letter { if keymonk.store.leader_clash(s.group, s.leader, s.uid, a.all(), a.set.groups) is .Some(k) { note(t, mut v, "lc", "triangle-alert", k.text, t.bad, w) } }
         }
         // What to do.
         do_form(a, t, mut v, w)
@@ -238,14 +243,15 @@ priv fn app_face(a: App, t: Theme, mut v: ui.View<Msg>, key: str, id: str, size:
 // ---- choosing an action, an app or a profile ----
 
 priv fn pick_page(a: App, t: Theme, mut v: ui.View<Msg>) {
-    let title = match a.pick { .Action => if a.step.is_some() { "What should this step do?" } else if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, .Named => "Choose an Apple Shortcut", _ => "Choose a profile" }
+    let title = match a.pick { .Action => if a.step.is_some() { "What should this step do?" } else if a.draft.uid == 0u32 { "What should it do?" } else { "Choose an action" }, .App => if a.for_profile { "Choose a browser" } else { "Choose an app" }, .Named => "Choose an Apple Shortcut", .Group => "Choose a group", _ => "Choose a profile" }
     head(a, t, mut v, title, true, 230.0) { mut v =>
-        if a.pick != Pick.Profile { search_field(t, mut v, "pick", "Search", a.pick_query, std.num.clamp(main_w(a) - 330.0, 120.0, 190.0), BUTTON_H, Msg.PickQuery { text: "" }, { move s => Msg.PickQuery { text: s } }) }
+        if a.pick != Pick.Profile && a.pick != Pick.Group { search_field(t, mut v, "pick", "Search", a.pick_query, std.num.clamp(main_w(a) - 330.0, 120.0, 190.0), BUTTON_H, Msg.PickQuery { text: "" }, { move s => Msg.PickQuery { text: s } }) }
     }
     match a.pick {
         .Action => action_list(a, t, mut v),
         .App => app_list(a, t, mut v),
         .Named => named_list(a, t, mut v),
+        .Group => group_list(a, t, mut v),
         _ => profile_list(a, t, mut v),
     }
 }
@@ -419,6 +425,11 @@ priv fn windows_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     body(a, mut v, "windows", 620.0, 16.0) { mut v, w =>
         panel(t, mut v, "switch") { mut v =>
             set_row(t, mut v, "on", "Move windows with the keyboard", if on { "These keys move the window in front, in any app." } else { "Off. The keys below do nothing, and other apps can use them." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", "Move windows with the keyboard", on, Msg.Windows) }
+            if on {
+                hairline(t, mut v, "l")
+                let g = a.moves_group()
+                set_row(t, mut v, "lead", "After the leader", if g.is_empty() { "Put them in a group to press two keys, like W then H for the left half. Each one gets a letter you can change." } else { "Press the leader, ${keymonk.store.cap_text(g)}, then the key in the last column." }, w - 2.0, 150.0) { mut v => group_button(a, t, mut v, "g", g, "No group", 150.0) }
+            }
         }
         if on && !a.may_move {
             v.col("allow", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
@@ -489,7 +500,7 @@ priv fn move_row(a: App, t: Theme, mut v: ui.View<Msg>, s: keymonk.store.Shortcu
 /// Why a window key can't work as it is: one of the person's own shortcuts, or macOS, has it.
 priv fn clash_of(a: App, s: keymonk.store.Shortcut, all: Vec<keymonk.store.Shortcut>) -> Option<str> {
     if s.keys is .Some(k) { if keymonk.store.clash(k, s.uid, a.items, a.set, a.system) is .Some(x) { return .Some(x.text) } }
-    if keymonk.store.leader_clash(s.leader, s.uid, all) is .Some(x) { return .Some(x.text) }
+    if keymonk.store.leader_clash(s.group, s.leader, s.uid, all, a.set.groups) is .Some(x) { return .Some(x.text) }
     .None
 }
 
@@ -523,9 +534,13 @@ priv fn place_face(t: Theme, mut v: ui.View<Msg>, key: str, p: keymonk.windows.P
 // ---- the leader key ----
 
 priv fn leader_page(a: App, t: Theme, mut v: ui.View<Msg>) {
-    head(a, t, mut v, "Leader key", false, 170.0) { mut v => button(t, mut v, "try", "Open the panel", "play", Look.Plain, Msg.ShowSheet) }
+    let roomy = main_w(a) > 430.0
+    head(a, t, mut v, "Leader key", false, if roomy { 270.0 } else { 120.0 }) { mut v =>
+        if roomy { button(t, mut v, "try", "Open the panel", "play", Look.Plain, Msg.ShowSheet) }
+        button(t, mut v, "new", "New group", "plus", Look.Plain, Msg.NewGroup)
+    }
     body(a, mut v, "leader", 540.0, 18.0) { mut v, w =>
-        para(mut v, "p", "Press the leader, let go, then press one key. It opens a panel that shows what each key does, so you only have to remember the leader. Space searches every shortcut.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        para(mut v, "p", "Press the leader, let go, then press one key. A panel shows what each key does, so you only have to remember the leader. A group puts more behind one key: the leader, W, then H. Space searches every shortcut.", c(t.dim), FONT, ui.FACE_REGULAR, w)
         v.col("k", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "The leader")
             recorder(a, t, mut v, "rec", .Leader, match a.set.leader { .Some(l) => l.caps(), .None => [] }, "Click, then press the keys", "Press the keys you want", w, true, true)
@@ -533,25 +548,146 @@ priv fn leader_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             if a.refused.contains(keymonk.store.LEADER_ID) { note(t, mut v, "no", "triangle-alert", "Another app is using these keys, so the leader doesn't work yet. Pick others.", t.bad, w) }
             else if a.set.leader is .Some(l) { if keymonk.store.clash(l, keymonk.store.LEADER_ID, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, t.warn, w) } }
         }
+        let all = a.all()
         v.col("l", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-            heading(t, mut v, "h", "Then")
-            let n: u64 = 0
-            let all = a.all()
-            for s in all { if !s.leader.is_empty() { n += 1 } }
-            if n == 0 { para(mut v, "none", "No keys yet. Open a shortcut and set the key beside \"then\".", c(t.dim), FONT, ui.FACE_REGULAR, w); return }
-            panel(t, mut v, "rows") { mut v =>
-                let first = true
-                for i in 0..all.len() {
-                    let s = all[i]
-                    if s.leader.is_empty() { continue }
-                    if !first { inset_line(t, mut v, i) }
-                    first = false
-                    let st = v.style(ui.Style { hover_bg: .Some(ov(t, 0.04)) })
-                    v.row_at("r", i, ui.Box { w: .Fill, h: px(34.0), align: .Center, gap: 10.0, style: st, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
-                        v.on_click(if s.moves() { Msg.Go { page: .Windows } } else { Msg.Edit { uid: s.uid } })
-                        v.row("c", ui.Box { w: px(30.0), justify: .Center }) { mut v => keycaps(t, mut v, "k", letter_caps(s.leader), false, !a.live(s)) }
-                        face(a, mut v, "f", s.action, 20.0, !a.live(s))
-                        txf(mut v, "n", s.title(), if a.live(s) { c(t.text) } else { c(t.faint) }, FONT, ui.FACE_MEDIUM, w - 120.0)
+            heading(t, mut v, "h", "Then one key")
+            leader_rows(a, t, mut v, all, "", "No keys yet. Open a shortcut and set the key beside \"then\".", w)
+        }
+        for i in 0..a.set.groups.len() {
+            let g = a.set.groups[i]
+            v.col_at("g", g.uid.to_u64(), ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.row("h", ui.Box { w: .Fill, h: px(24.0), align: .Center, gap: 7.0, pad: ui.Insets { left: 1.0 } }) { mut v =>
+                    keycap(t, mut v, 0, keymonk.store.cap_text(g.key), false, false)
+                    txf(mut v, "n", g.title(), c(t.text), FONT, ui.FACE_MEDIUM, w - 190.0)
+                    if g.stay { tx(mut v, "s", "stays open", c(t.faint), 11.0, ui.FACE_REGULAR) }
+                    v.spacer("s1", .Fill, px(1.0))
+                    icon_button(t, mut v, "e", "Edit the group ${g.title()}", "pencil", Msg.EditGroup { key: g.key.clone() })
+                }
+                leader_rows(a, t, mut v, all, g.key, "Nothing in here yet. Open a shortcut and choose ${g.title()} beside the leader.", w)
+            }
+        }
+    }
+}
+
+/// The shortcuts in one group, or on the panel's first page for "".
+priv fn leader_rows(a: App, t: Theme, mut v: ui.View<Msg>, all: Vec<keymonk.store.Shortcut>, group: str, none: str, w: f32) {
+    let n: u64 = 0
+    for s in all { if !s.leader.is_empty() && s.group == group { n += 1 } }
+    if n == 0 { para(mut v, "none", none, c(t.dim), FONT, ui.FACE_REGULAR, w); return }
+    panel(t, mut v, "rows") { mut v =>
+        let first = true
+        for i in 0..all.len() {
+            let s = all[i]
+            if s.leader.is_empty() || s.group != group { continue }
+            if !first { inset_line(t, mut v, i) }
+            first = false
+            let st = v.style(ui.Style { hover_bg: .Some(ov(t, 0.04)) })
+            v.row_at("r", i, ui.Box { w: .Fill, h: px(34.0), align: .Center, gap: 10.0, style: st, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+                v.on_click(if s.moves() { Msg.Go { page: .Windows } } else { Msg.Edit { uid: s.uid } })
+                v.row("c", ui.Box { w: px(30.0), justify: .Center }) { mut v => keycaps(t, mut v, "k", letter_caps(s.leader), false, !a.live(s)) }
+                face(a, mut v, "f", s.action, 20.0, !a.live(s))
+                txf(mut v, "n", s.title(), if a.live(s) { c(t.text) } else { c(t.faint) }, FONT, ui.FACE_MEDIUM, w - 120.0)
+            }
+        }
+    }
+}
+
+// ---- groups ----
+
+/// Shows which group something is in, and opens the list to choose from.
+priv fn group_button(a: App, t: Theme, mut v: ui.View<Msg>, key: str, group: str, none: str, w: f32) {
+    let st = v.style(ui.Style { bg: .Some(c(t.raised)), hover_bg: .Some(mix(t.raised, t.text, 0.03)), pressed_bg: .Some(mix(t.raised, t.text, 0.07)), radius: 8.0, border_w: 1.0, border: .Some(c(t.edge)) })
+    v.row(key, ui.Box { w: px(w), h: px(32.0), align: .Center, gap: 7.0, style: st, pad: ui.Insets { left: 7.0, right: 8.0 } }) { mut v =>
+        v.on_click(Msg.ChooseGroup)
+        let known = a.set.group(group)
+        if known is .Some(g) {
+            keycap(t, mut v, 0, keymonk.store.cap_text(g.key), false, false)
+            v.row("n", ui.Box { w: .Fill }) { mut v => txf(mut v, "t", g.title(), c(t.text), FONT, ui.FACE_REGULAR, w - 68.0) }
+        } else { v.row("n", ui.Box { w: .Fill, pad: ui.Insets { left: 2.0 } }) { mut v => txf(mut v, "t", none, c(t.dim), FONT, ui.FACE_REGULAR, w - 40.0) } }
+        icon(mut v, "c", "chevrons-up-down", 13.0, c(t.faint))
+    }
+}
+
+priv fn group_list(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let w = main_w(a) - 32.0
+    let now = if a.page == Page.Windows { a.moves_group() } else { a.draft.group.clone() }
+    v.scroll("groups", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, right: 16.0, top: 0.0, bottom: 20.0 }, gap: 1.0 }) { mut v =>
+        pick_row(t, mut v, "none", 0, 34.0, a.set.group(now).is_none(), Msg.PickGroup { key: "" }) { mut v =>
+            v.row("f", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", LEADER_ICON, 15.0, c(t.dim)) }
+            v.row("t", ui.Box { w: .Fill }) { mut v => txf(mut v, "n", "No group, right after the leader", c(t.text), FONT, ui.FACE_MEDIUM, w - 90.0) }
+        }
+        for g in a.set.groups {
+            pick_row(t, mut v, "g", g.uid.to_u64(), 34.0, now == g.key, Msg.PickGroup { key: g.key.clone() }) { mut v =>
+                v.row("f", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", g.icon, 15.0, c(t.dim)) }
+                v.row("t", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v => txf(mut v, "n", g.title(), c(t.text), FONT, ui.FACE_MEDIUM, w - 130.0) }
+                keycap(t, mut v, 0, keymonk.store.cap_text(g.key), false, false)
+            }
+        }
+        pick_row(t, mut v, "new", 0, 34.0, false, Msg.NewGroup) { mut v =>
+            v.row("f", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "plus", 15.0, c(t.dim)) }
+            v.row("t", ui.Box { w: .Fill }) { mut v => tx(mut v, "n", "New group", c(t.text), FONT, ui.FACE_MEDIUM) }
+        }
+    }
+}
+
+priv fn group_page(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let g = a.group
+    let fresh = g.uid == 0u32
+    head(a, t, mut v, if fresh { "New group" } else { g.title() }, true, 110.0) { mut v => button(t, mut v, "save", if fresh { "Add group" } else { "Save" }, "", Look.Main, Msg.SaveGroup) }
+    body(a, mut v, "group", 500.0, 18.0) { mut v, w =>
+        v.col("name", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            heading(t, mut v, "h", "Name")
+            text_field(t, mut v, "group-name", "Windows, Git, Music", g.name, px(w), false, { move x => Msg.GroupName { text: x } })
+        }
+        v.col("key", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            heading(t, mut v, "h", "When I press")
+            v.row("r", ui.Box { w: .Fill, h: px(32.0), align: .Center, gap: 10.0 }) { mut v =>
+                match a.set.leader { .Some(l) => keycaps(t, mut v, "lk", l.caps(), false, false), .None => tx(mut v, "nl", "the leader key", c(t.dim), FONT, ui.FACE_REGULAR) }
+                tx(mut v, "b", "then", c(t.faint), FONT, ui.FACE_REGULAR)
+                recorder(a, t, mut v, "letter", .GroupLetter, letter_caps(g.key), "One key", "Press a key", 108.0, false, true)
+            }
+            if a.rec == Rec.GroupLetter && !a.rec_note.is_empty() { note(t, mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
+            else if a.tried && a.rec != Rec.GroupLetter && !a.group_problem().is_empty() { note(t, mut v, "p", "triangle-alert", a.group_problem(), t.bad, w) }
+        }
+        v.col("icon", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            heading(t, mut v, "h", "Icon")
+            icon_grid(t, mut v, g.icon, w)
+        }
+        panel(t, mut v, "stay") { mut v =>
+            set_row(t, mut v, "s", "Keep the panel open", "Press several keys in a row, like volume up five times. Esc closes it. Keys that open an app or type for you still close it.", w - 2.0, 40.0) { mut v => toggle(t, mut v, "t", "Keep the panel open", g.stay, Msg.GroupStay) }
+        }
+        v.col("direct", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            heading(t, mut v, "h", "Open it straight away with")
+            recorder(a, t, mut v, "rec", .GroupKeys, group_caps(g), "Optional. Click, then press the keys", "Press the keys you want", w, true, true)
+            if a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
+            if !fresh && a.refused.contains(g.uid) { note(t, mut v, "no", "triangle-alert", "Another app is using these keys. Pick others.", t.bad, w) }
+            else if g.keys is .Some(l) { if keymonk.store.clash(l, g.uid, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) } }
+        }
+        if !fresh {
+            v.row("del", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                button(t, mut v, "yes", "Delete group", "trash-2", Look.Plain, Msg.DeleteGroup)
+                txf(mut v, "w", "Its shortcuts stay in your list.", c(t.faint), 11.5, ui.FACE_REGULAR, w - 140.0)
+            }
+        }
+    }
+}
+
+priv fn group_caps(g: keymonk.store.Group) -> Vec<str> { caps_of(keymonk.store.Shortcut { keys: g.keys, cap: g.cap.clone(), action: blank().action }) }
+
+priv fn icon_grid(t: Theme, mut v: ui.View<Msg>, now: str, w: f32) {
+    let cell: f32 = 34.0
+    let across = std.num.max(4u64, std.num.min(8u64, ((w + 6.0) / (cell + 6.0)).floor().to_u64()))
+    v.col("grid", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        let n = keymonk.store.GROUP_ICONS.len()
+        for r in 0..(n + across - 1) / across {
+            v.row_ix(r, ui.Box { w: .Fill, h: px(cell), gap: 6.0 }) { mut v =>
+                for i in r * across..std.num.min(n, (r + 1) * across) {
+                    let name = keymonk.store.GROUP_ICONS[i]
+                    let here = name == now
+                    let st = v.style(ui.Style { radius: 8.0, bg: .Some(c(if here { t.chosen } else { t.side })), border_w: if here { 1.5 } else { 1.0 }, border: .Some(c(if here { t.accent } else { t.border })), hover_bg: .Some(if here { c(t.chosen) } else { mix(t.side, t.text, 0.03) }) })
+                    v.row_at("i", i, ui.Box { w: px(cell), h: px(cell), align: .Center, justify: .Center, style: st }) { mut v =>
+                        v.on_click(Msg.GroupIcon { name: name.clone() })
+                        icon(mut v, "g", name, 16.0, c(if here { t.accent_ink } else { t.text }))
                     }
                 }
             }
@@ -743,9 +879,13 @@ pub fn sheet_window(a: App) -> (f32, f32) { (SHEET_W + SHEET_AIR * 2.0, sheet_he
 pub fn sheet_height(a: App) -> f32 {
     let n = a.sheet_rows().len()
     if a.sheet.search { return SHEET_TOP + std.num.max(1.0, std.num.min(n, 9u64).to_f32()) * 36.0 + 13.0 }
-    let lines = (n + 1) / 2
-    SHEET_TOP + std.num.max(1.0, std.num.min(lines, 10u64).to_f32()) * SHEET_ROW + 13.0
+    let groups = a.sheet_groups().len()
+    let lines = (n + 1) / 2 + (groups + 1) / 2
+    SHEET_TOP + std.num.max(1.0, std.num.min(lines, 14u64).to_f32()) * SHEET_ROW + 13.0 + if n > 0 && groups > 0 { SHEET_SPLIT } else { 0.0 }
 }
+
+/// The line between the shortcuts and the groups, with the space around it.
+const SHEET_SPLIT: f32 = 13.0
 
 /// The panel draws its own edge and shadow. macOS adds a bright line around the inside of a window
 /// that it gives a shadow, and with a border of ours beside it the edge looked like polished metal.
@@ -781,17 +921,23 @@ priv fn sheet_panel(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
                 hint(t, mut v, "e", "Esc", if a.sheet.query.is_empty() { "close" } else { "clear" })
             } else {
-                icon(mut v, "i", LEADER_ICON, 15.0, c(t.dim))
-                txf(mut v, "t", if a.sheet.note.is_empty() { "Press a key" } else { a.sheet.note.clone() }, if a.sheet.note.is_empty() { c(t.text) } else { c(t.warn) }, FONT, ui.FACE_MEDIUM, 290.0)
+                let open = a.set.group(a.sheet.group)
+                let title = if open is .Some(g) { g.title() } else { "Press a key" }
+                if open is .Some(g) {
+                    icon_button(t, mut v, "back", "Back", "chevron-left", Msg.SheetGroup { key: "" })
+                    icon(mut v, "g", g.icon, 15.0, c(t.dim))
+                } else { icon(mut v, "i", LEADER_ICON, 15.0, c(t.dim)) }
+                txf(mut v, "t", if a.sheet.note.is_empty() { title } else { a.sheet.note.clone() }, if a.sheet.note.is_empty() { c(t.text) } else { c(t.warn) }, FONT, ui.FACE_MEDIUM, if open.is_some() { 200.0 } else { 290.0 })
                 v.spacer("s", .Fill, px(1.0))
+                if open.is_some() { hint(t, mut v, "b", "Delete", "back") }
                 hint(t, mut v, "s1", "Space", "search")
                 hint(t, mut v, "e", "Esc", "close")
             }
         }
         hairline(t, mut v, "l")
         let rows = a.sheet_rows()
-        if rows.is_empty() {
-            v.row("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => txf(mut v, "t", if a.sheet.query.is_empty() { "No shortcuts yet. Add some in Keymonk." } else { "Nothing matches" }, c(t.dim), FONT, ui.FACE_REGULAR, SHEET_W - 40.0) }
+        if rows.is_empty() && a.sheet_groups().is_empty() {
+            v.row("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => txf(mut v, "t", if !a.sheet.group.is_empty() && !a.sheet.search { "Nothing in this group yet." } else if a.sheet.query.is_empty() { "No shortcuts yet. Add some in Keymonk." } else { "Nothing matches" }, c(t.dim), FONT, ui.FACE_REGULAR, SHEET_W - 40.0) }
         } else if a.sheet.search { sheet_search(a, t, mut v, rows) } else { sheet_keys(a, t, mut v, rows) }
     }
 }
@@ -809,12 +955,32 @@ priv fn sheet_keys(a: App, t: Theme, mut v: ui.View<Msg>, rows: Vec<keymonk.stor
                 for i in [r, r + half] {
                     if i >= rows.len() { v.spacer("e", px(col_w), px(1.0)); continue }
                     let s = rows[i]
-                    let st = v.style(ui.Style { radius: 8.0, hover_bg: .Some(ov(t, 0.06)), pressed_bg: .Some(ov(t, 0.1)) })
+                    let st = v.style(ui.Style { radius: 8.0, bg: .Some(if a.sheet.ran == s.uid { c(t.chosen) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, 0.06)), pressed_bg: .Some(ov(t, 0.1)) })
                     v.row_at("s", i, ui.Box { w: px(col_w), h: .Fill, align: .Center, gap: 11.0, style: st, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
                         v.on_click(Msg.Sheet { uid: s.uid })
                         v.row("k", ui.Box { w: px(24.0), justify: .Center }) { mut v => keycaps(t, mut v, "c", letter_caps(s.leader), false, false) }
                         face(a, mut v, "f", s.action, 20.0, false)
                         txf(mut v, "n", s.title(), c(t.text), FONT, ui.FACE_REGULAR, col_w - 86.0)
+                    }
+                }
+            }
+        }
+        let groups = a.sheet_groups()
+        if groups.is_empty() { return }
+        if !rows.is_empty() { v.row("split", ui.Box { w: .Fill, h: px(SHEET_SPLIT), align: .Center, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => hairline(t, mut v, "l") } }
+        let left = (groups.len() + 1) / 2
+        for r in 0..left {
+            v.row_at("gr", r, ui.Box { w: .Fill, h: px(SHEET_ROW), gap: 4.0 }) { mut v =>
+                for i in [r, r + left] {
+                    if i >= groups.len() { v.spacer("e", px(col_w), px(1.0)); continue }
+                    let g = groups[i]
+                    let st = v.style(ui.Style { radius: 8.0, hover_bg: .Some(ov(t, 0.06)), pressed_bg: .Some(ov(t, 0.1)) })
+                    v.row_at("g", i, ui.Box { w: px(col_w), h: .Fill, align: .Center, gap: 11.0, style: st, pad: ui.Insets { left: 9.0, right: 8.0 } }) { mut v =>
+                        v.on_click(Msg.SheetGroup { key: g.key.clone() })
+                        v.row("k", ui.Box { w: px(24.0), justify: .Center }) { mut v => keycaps(t, mut v, "c", letter_caps(g.key), false, false) }
+                        v.row("f", ui.Box { w: px(20.0), h: px(20.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", g.icon, 15.0, c(t.text)) }
+                        v.row("n", ui.Box { w: .Fill }) { mut v => txf(mut v, "t", g.title(), c(t.text), FONT, ui.FACE_MEDIUM, col_w - 110.0) }
+                        icon(mut v, "go", "chevron-right", 14.0, c(t.faint))
                     }
                 }
             }
@@ -834,11 +1000,13 @@ priv fn sheet_search(a: App, t: Theme, mut v: ui.View<Msg>, rows: Vec<keymonk.st
                 v.on_click(Msg.Sheet { uid: s.uid })
                 face(a, mut v, "f", s.action, 22.0, false)
                 let caps = caps_of(s)
-                let kw = keys_width(mut v, caps, false)
+                let after = after_text(s)
+                let kw = keys_width(mut v, caps, false) + if after.is_empty() { 0.0 } else { pill_width(mut v, after) + 10.0 }
                 v.row("n", ui.Box { w: .Fill, align: .Center }) { mut v => txf(mut v, "t", s.title(), c(t.text), FONT, ui.FACE_MEDIUM, SHEET_W - 120.0 - kw) }
                 let lit = t
                 if here { lit.key = t.raised }
                 keycaps(lit, mut v, "k", caps, false, true)
+                if !after.is_empty() { leader_pill(lit, mut v, "l", after, true) }
                 if here { icon(mut v, "go", "corner-down-left", 15.0, c(t.accent_ink)) }
             }
         }

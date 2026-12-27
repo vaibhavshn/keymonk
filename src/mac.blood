@@ -246,7 +246,7 @@ pub extern service Objc {
     @target(os = "macos") @objc("convertRect:toView:") fn area_in(view: Obj, move area: Area, other: Option<Obj>) -> Area
 
     @target(os = "macos") @objc("processIdentifier") fn pid(app: Obj) -> i32
-    @target(os = "macos") @objc("keyWindow") fn key_window(app: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("mainWindow") fn main_window(app: Obj) -> Option<Obj>
     @target(os = "macos") @objc("setFrame:display:") fn set_window_frame(window: Obj, move area: Area, show: bool)
     @target(os = "macos") @objc_class("NSScreen") fn screen_class() -> Obj
     @target(os = "macos") @objc("screens") fn screens(cls: Obj) -> Option<Obj>
@@ -1127,7 +1127,7 @@ pub fn move_front(p: keymonk.windows.Place, mut was: Vec<Was>) -> str needs { Ac
 priv fn move_mine(p: keymonk.windows.Place, pid: i32, mut was: Vec<Was>) -> str needs { Access, Objc } {
     if std.os.target() is .MacOs {
         let .Some(app) = Objc.app(Objc.app_class()) else { return "" }
-        let .Some(win) = Objc.key_window(app) else { return "There's no window in front to move." }
+        let .Some(win) = Objc.main_window(app) else { return "There's no window in front to move." }
         let (list, tall) = rooms()
         if list.is_empty() { return "" }
         let now = flip(Objc.frame(win), tall)

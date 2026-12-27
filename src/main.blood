@@ -257,7 +257,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         if desk.shown && (a.dirty || moving || sh.has_pending_submit()) { draw_main(mut a, mut sh, mut scene) }
 
         // The leader panel.
-        if desk.show_sheet { desk.show_sheet = false; open_sheet(mut a, a.sheet.search); desk.place_sheet = true }
+        if desk.show_sheet { desk.show_sheet = false; open_sheet_at(mut a, a.sheet.group.clone(), a.sheet.search); desk.place_sheet = true }
         if desk.hide_sheet { desk.hide_sheet = false; a.sheet.open = false; if desk.sheet { sheet.set_visible(false); desk.sheet = false } }
         if a.sheet.open {
             let (wide, want) = sheet_window(a)
@@ -318,7 +318,11 @@ priv fn draw_main(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs
 }
 
 /// Where the text field called `name` sits in the frame.
-priv fn field_id(a: App, name: str) -> ui.Id { ui.key("root").child(if a.dark { "dark" } else { "light" }).child("main").child("head").child("$name-box").child(name) }
+priv fn field_id(a: App, name: str) -> ui.Id {
+    let main = ui.key("root").child(if a.dark { "dark" } else { "light" }).child("main")
+    if name == "group-name" { return main.child("group").child("in").child("name").child(name) }
+    main.child("head").child("$name-box").child(name)
+}
 
 /// Takes away the solid colour Blood puts behind a panel, by asking for a backing that's too faint to see.
 priv fn backing(dark: bool) -> ui.GlassKnobs {
@@ -498,6 +502,7 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                     perform(mut a, mut desk, action, name)
                 }
                 .ShowSheet => { a.sheet = Sheet {}; desk.show_sheet = true }
+                .ShowGroup { key } => if desk.sheet && a.sheet.open { a.sheet = Sheet { open: true, group: key } } else { a.sheet = Sheet { group: key }; desk.show_sheet = true },
                 .HideSheet => { a.sheet.open = false; desk.hide_sheet = true }
                 .ChooseValue => if choose(false, a) is .Some(p) { a.draft.action.value = short_path(p, a.home) },
                 .ChooseFolder => if choose(true, a) is .Some(p) { a.draft.action.folder = short_path(p, a.home) },

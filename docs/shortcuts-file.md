@@ -38,7 +38,7 @@ folder = "~/code/shop"
 [[window]]
 place = "left-half"
 keys = "ctrl+alt+h"
-after_leader = "h"
+after_leader = "w h"
 ```
 
 ## What a shortcut can have
@@ -47,7 +47,7 @@ after_leader = "h"
 |---|---|
 | `do` | What it does, from the list below. The only one every shortcut needs. |
 | `keys` | The shortcut, such as `"cmd+shift+d"` |
-| `after_leader` | The key to press after the leader, such as `"d"` |
+| `after_leader` | The key to press after the leader, such as `"d"`, or a group's key and then another, such as `"g p"` |
 | `name` | Your own name for it |
 | `app`, `app_id` | The app's name and its bundle identifier |
 | `value` | The file, link, command, script, text, keys, or the name of an Apple Shortcut |
@@ -63,6 +63,32 @@ after_leader = "h"
 | Files and links | `open-file`, `open-link` |
 | Mac controls | `dark-mode`, `keep-awake`, `sleep-display`, `lock-screen`, `do-not-disturb`, `screen-saver`, `mute`, `volume-up`, `volume-down`, `mission-control`, `screenshot` |
 | Commands and text | `run-command`, `run-script`, `run-shortcut`, `copy-text`, `paste-text`, `press-keys`, `chain` |
+
+## Groups
+
+A group is a set of shortcuts behind one key after the leader. A shortcut joins it by naming its key first:
+`after_leader = "g p"`. If the file has no such group, Keymonk makes one.
+
+```toml
+[[group]]
+key = "g"
+name = "Git"
+icon = "git-branch"
+keys = "ctrl+alt+g"     # opens the panel in this group; leave it out if you don't need it
+stay_open = true        # keeps the panel open after a key; leave it out to close it
+
+[[shortcut]]
+do = "run-command"
+value = "git pull --rebase"
+folder = "~/code/shop"
+after_leader = "g p"
+```
+
+The icons are `folder`, `app-window`, `columns-2`, `globe`, `terminal`, `code`, `git-branch`, `music`, `volume-2`,
+`message-circle`, `pencil`, `clipboard`, `monitor`, `house`, `briefcase` and `star`.
+
+A letter works once right after the leader, where groups count too, and once inside each group. If a letter is there
+twice, the group or the first shortcut gets it.
 
 ## Window keys
 

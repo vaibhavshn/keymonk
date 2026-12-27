@@ -34,7 +34,8 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     .Ideas => ideas_page(a, t, mut v),
                     .Permissions => permissions_page(a, t, mut v),
                     .Settings => settings_page(a, t, mut v),
-                    .Windows => windows_page(a, t, mut v),
+                    .Windows => if a.pick == Pick.Group { pick_page(a, t, mut v) } else { windows_page(a, t, mut v) },
+                    .Group => group_page(a, t, mut v),
                     .Edit => if a.pick == Pick.Nothing { edit_page(a, t, mut v) } else { pick_page(a, t, mut v) },
                 }
             }
@@ -47,6 +48,11 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Back)
             v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, Msg.SaveDraft)
         }
+        if a.page == Page.Group {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Back)
+            v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, Msg.SaveGroup)
+        }
+        if a.page == Page.Windows && a.pick != Pick.Nothing { v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Back) }
     }
 }
 
@@ -98,7 +104,7 @@ priv fn mock_glass(a: App, t: Theme, mut v: ui.View<Msg>) {
 }
 
 priv fn side_item(a: App, t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, name: str, page: Page, count: u64, loud: bool) {
-    let here = a.page == page || (a.page == Page.Edit && a.from == page)
+    let here = a.page == page || (a.page == Page.Edit && a.from == page) || (a.page == Page.Group && a.group_home() == page)
     // On floating glass a row is a little taller, and its corners follow the pane's: 18 less 10 of padding.
     let st = v.style(ui.Style { radius: if floats(a) { 8.0 } else { 6.0 }, bg: .Some(if here { ov(t, if t.dark { 0.10 } else { 0.075 }) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, if here { 0.10 } else { 0.045 })), pressed_bg: .Some(ov(t, 0.12)) })
     v.row(key, ui.Box { w: .Fill, h: px(if floats(a) { 28.0 } else { 26.0 }), align: .Center, gap: 8.0, style: st, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
@@ -173,9 +179,9 @@ priv fn toast(a: App, t: Theme, mut v: ui.View<Msg>) {
         let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(c(0x3D3D3Du32)), overlay: true })
         v.row("b", ui.Box { w: .Hug, max_w: w, align: .Center, gap: 9.0, style: st, pad: ui.Insets { left: 13.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v =>
             icon(mut v, "i", if a.toast_bad { "triangle-alert" } else { "circle-check" }, 16.0, c(if a.toast_bad { 0xDDB062u32 } else { 0x7DBE92u32 }))
-            let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - (if a.gone.is_some() { 140.0 } else { 80.0 }), 3)
+            let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - (if a.can_undo() { 140.0 } else { 80.0 }), 3)
             v.col("t", ui.Box { w: .Hug }) { mut v => for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: px(18.0), align: .Center }) { mut v => tx(mut v, "l", lines[i], c(0xF4F4F1u32), 12.0, ui.FACE_MEDIUM) } } }
-            if a.gone.is_some() {
+            if a.can_undo() {
                 let us = v.style(ui.Style { radius: 6.0, bg: .Some(ca(0xFFFFFFu32, 0.12)), hover_bg: .Some(ca(0xFFFFFFu32, 0.2)) })
                 v.row("undo", ui.Box { w: .Hug, h: px(22.0), align: .Center, style: us, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => v.on_click(Msg.Undo); tx(mut v, "t", "Undo", c(0xFFFFFFu32), 11.5, ui.FACE_MEDIUM) }
             }
@@ -233,7 +239,7 @@ const SECTIONS: [keymonk.actions.Section; 4] = [.Apps, .Browser, .System, .Scrip
 priv fn keys_room(mut v: ui.View<Msg>, s: keymonk.store.Shortcut) -> f32 {
     let caps = caps_of(s)
     let a = if caps.is_empty() { 0.0 } else { keys_width(mut v, caps, false) }
-    let b = if s.leader.is_empty() { 0.0 } else { pill_width(mut v, s.leader) }
+    let b = if s.leader.is_empty() { 0.0 } else { pill_width(mut v, after_text(s)) }
     a + b + (if a > 0.0 && b > 0.0 { OR_W } else { 0.0 })
 }
 
@@ -274,7 +280,7 @@ priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys
                 let caps = caps_of(s)
                 if !caps.is_empty() { keycaps(t, mut v, "k", caps, false, off) }
                 if !caps.is_empty() && !s.leader.is_empty() { v.row("or", ui.Box { w: px(OR_W), justify: .Center }) { mut v => tx(mut v, "t", "or", c(t.faint), 11.0, ui.FACE_REGULAR) } }
-                if !s.leader.is_empty() { leader_pill(t, mut v, "l", s.leader, off) }
+                if !s.leader.is_empty() { leader_pill(t, mut v, "l", after_text(s), off) }
             }
         }
         // Shows up under the pointer, so the list stays quiet.

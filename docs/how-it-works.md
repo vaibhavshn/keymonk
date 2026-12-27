@@ -5,6 +5,15 @@
 Keymonk registers each shortcut with macOS through `RegisterEventHotKey`. macOS then calls it for those
 keys and no others, so it needs no permission and never sees other typing.
 
+## The leader panel
+
+The leader is one shortcut like any other. It opens a panel that takes the keyboard without bringing Keymonk to the
+front, so the app you were in stays the one your shortcut acts on. Letters are only read while the panel is open.
+
+- **A group's key** changes what the panel shows. Delete goes back, and Esc closes it.
+- **A group that stays open** closes anyway for an action that opens an app or types for you, because the panel
+  would be in the way.
+
 ## Tabs, windows and profiles
 
 `open -n` starts a second copy of an app, which is wrong for most of them, so Keymonk only uses it where

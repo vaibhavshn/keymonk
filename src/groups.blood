@@ -1,0 +1,146 @@
+/// Groups: sets of shortcuts behind one key after the leader, and what the pages do with them.
+namespace keymonk
+
+/// What a new group was made for, and so where it goes back to.
+@derive(Copy, Eq)
+pub enum GroupFor { Page, Draft, Moves }
+
+/// A deleted group, its place in the list, and the keys its shortcuts had in it.
+pub struct GoneGroup { pub group: keymonk.store.Group, pub at: u64, pub keys: Vec<(u32, str)> }
+
+pub fn App.group_at(a: App, uid: u32) -> Option<u64> {
+    for i in 0..a.set.groups.len() { if a.set.groups[i].uid == uid { return .Some(i) } }
+    .None
+}
+
+/// Whether there's a delete that can still be taken back.
+pub fn App.can_undo(a: App) -> bool { a.gone.is_some() || a.gone_group.is_some() }
+
+priv fn new_group(mut a: App) {
+    a.group_for = match a.page { .Edit => GroupFor.Draft, .Windows => GroupFor.Moves, _ => GroupFor.Page }
+    a.group = keymonk.store.Group { icon: keymonk.store.GROUP_ICONS[0].clone() }
+    if a.group_for == GroupFor.Moves {
+        a.group.name = "Windows"
+        a.group.icon = "app-window"
+        if keymonk.store.leader_clash("", "w", 0u32, a.all(), a.set.groups).is_none() { a.group.key = "w" }
+    }
+    a.pick = .Nothing
+    a.tried = false
+    a.page = .Group
+    a.todo.push(Do.Focus { id: "group-name" })
+}
+
+priv fn leave_group(mut a: App) {
+    a.tried = false
+    a.pick = .Nothing
+    a.page = match a.group_for { .Draft => Page.Edit, .Moves => Page.Windows, .Page => Page.Leader }
+}
+
+/// The page in the sidebar that the group being edited belongs to.
+pub fn App.group_home(a: App) -> Page { match a.group_for { .Draft => a.from, .Moves => Page.Windows, .Page => Page.Leader } }
+
+/// What stops the group from being saved, or "".
+pub fn App.group_problem(a: App) -> str {
+    if a.group.key.is_empty() { return "Pick the key that opens this group." }
+    if keymonk.store.leader_clash("", a.group.key, a.group.uid, a.all(), a.set.groups) is .Some(k) { return k.text }
+    ""
+}
+
+priv fn save_group(mut a: App) {
+    a.tried = true
+    if !a.group_problem().is_empty() { return }
+    if !a.broken.is_empty() { a.say("Fix the shortcuts file first, so nothing in it is lost.", true); return }
+    let g = a.group.clone()
+    match a.group_at(g.uid) {
+        .Some(i) => { let was = a.set.groups[i].key.clone(); a.set.groups[i] = g.clone(); if was != g.key { rename_group(mut a, was, g.key) } }
+        .None => { g.uid = a.next_uid; a.next_uid += 1u32; a.set.groups.push(g.clone()) }
+    }
+    if a.group_for == GroupFor.Draft { a.draft.group = g.key.clone() }
+    if a.group_for == GroupFor.Moves { put_moves_in(mut a, g.key) }
+    leave_group(mut a)
+    save(mut a)
+}
+
+/// Shortcuts name their group by its key, so they follow when it changes.
+priv fn rename_group(mut a: App, was: str, now: str) {
+    for i in 0..a.items.len() { if a.items[i].group == was { a.items[i].group = now.clone() } }
+    for i in 0..a.set.moves.len() { if a.set.moves[i].group == was { a.set.moves[i].group = now.clone() } }
+    if a.draft.group == was { a.draft.group = now.clone() }
+}
+
+/// Deletes the group on the page. Its shortcuts stay, without their key after the leader.
+priv fn remove_group(mut a: App) {
+    let .Some(at) = a.group_at(a.group.uid) else { leave_group(mut a); return }
+    let g = a.set.groups[at].clone()
+    let keys: Vec<(u32, str)> = []
+    for i in 0..a.items.len() { if a.items[i].group == g.key { keys.push((a.items[i].uid, a.items[i].leader.clone())); a.items[i].leader = ""; a.items[i].group = "" } }
+    for i in 0..a.set.moves.len() { if a.set.moves[i].group == g.key { keys.push((a.set.moves[i].uid, a.set.moves[i].leader.clone())); a.set.moves[i].leader = ""; a.set.moves[i].group = "" } }
+    let _ = a.set.groups.try_remove(at)
+    leave_group(mut a)
+    save(mut a)
+    a.say(if keys.is_empty() { "Deleted \"${g.title()}\"." } else { "Deleted \"${g.title()}\". Its shortcuts are still in your list." }, false)
+    a.gone_group = .Some(GoneGroup { group: g, at, keys })
+    a.toast_until = a.now + 9_000_000_000u64
+}
+
+priv fn undo_group(mut a: App) {
+    let was: Option<GoneGroup> = move std.mem.take(mut a.gone_group)
+    let .Some(x) = move was else { return }
+    let GoneGroup { group, at, keys } = move x
+    let t = group.title()
+    // Its key may have been taken since.
+    if keymonk.store.leader_clash("", group.key, group.uid, a.all(), a.set.groups).is_some() { a.say("${keymonk.store.cap_text(group.key)} is used for something else now, so \"$t\" can't come back.", true); return }
+    let key = group.key.clone()
+    if at < a.set.groups.len() { let _ = try a.set.groups.insert(at, group) } else { a.set.groups.push(group) }
+    for (uid, letter) in keys {
+        if a.find(uid) is .Some(i) { if a.items[i].leader.is_empty() { a.items[i].leader = letter.clone(); a.items[i].group = key.clone() } }
+        if a.move_at(uid) is .Some(i) { if a.set.moves[i].leader.is_empty() { a.set.moves[i].leader = letter.clone(); a.set.moves[i].group = key.clone() } }
+    }
+    save(mut a)
+    a.say("\"$t\" is back.", false)
+}
+
+/// Makes sure a group from someone's file is here. One that's here already keeps its own name. False when
+/// its key is used for something else.
+priv fn bring_group(mut a: App, key: str, from: keymonk.store.Settings) -> bool {
+    if a.set.group(key).is_some() { return true }
+    let .Some(g) = from.group(key) else { return false }
+    if keymonk.store.leader_clash("", key, 0u32, a.all(), a.set.groups).is_some() { return false }
+    g.uid = a.next_uid
+    a.next_uid += 1u32
+    if g.keys is .Some(c) { if keymonk.store.clash(c, g.uid, a.items, a.set, a.system) is .Some(k) { if k.hard { g.keys = .None; g.cap = "" } } }
+    a.set.groups.push(g)
+    true
+}
+
+// ---- the window keys, as one set ----
+
+/// The group the window keys are in, or "".
+pub fn App.moves_group(a: App) -> str {
+    for s in a.set.moves { if !s.leader.is_empty() { return s.group.clone() } }
+    ""
+}
+
+/// The group for a window key's letter: its own when it has one, otherwise where the others are.
+pub fn App.group_for_move(a: App, uid: u32) -> str {
+    if a.move_at(uid) is .Some(i) { if !a.set.moves[i].leader.is_empty() { return a.set.moves[i].group.clone() } }
+    a.moves_group()
+}
+
+priv fn usual_letter(s: keymonk.store.Shortcut) -> str { match keymonk.windows.from_id(s.action.value) { .Some(p) => p.letter(), .None => "" } }
+
+/// Puts every window key in one group. The first time, each one also gets a letter that's easy to guess;
+/// taking them out again without changing any clears those.
+priv fn put_moves_in(mut a: App, group: str) {
+    let any = false
+    let untouched = true
+    for s in a.set.moves { if !s.leader.is_empty() { any = true; if s.leader != usual_letter(s) { untouched = false } } }
+    for i in 0..a.set.moves.len() {
+        if !any && !group.is_empty() {
+            let letter = usual_letter(a.set.moves[i])
+            if keymonk.store.leader_clash(group, letter, a.set.moves[i].uid, a.all(), a.set.groups).is_none() { a.set.moves[i].leader = letter }
+        }
+        if any && group.is_empty() && untouched { a.set.moves[i].leader = "" }
+        a.set.moves[i].group = if a.set.moves[i].leader.is_empty() { "" } else { group.clone() }
+    }
+}

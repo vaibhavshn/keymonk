@@ -1,0 +1,277 @@
+namespace keymonk
+
+priv fn grouped() -> App { let a = demo_full(); demo_groups(mut a); a.todo.clear(); a }
+
+/// What the main loop was asked to do, in words.
+priv fn wants(a: App, want: str) -> bool {
+    for d in a.todo { let n = match d { .Save => "save", .Register => "register", .Run { action, .. } => "run ${action.kind.id()}", .HideSheet => "hide", .ShowSheet => "sheet", .ShowGroup { key } => "group $key", _ => "" }; if n == want { return true } }
+    false
+}
+
+priv fn press(mut a: App, keys: str) { for ch in keys.chars() { sheet_char(mut a, ch) } }
+
+test "the leader, a group's key, then the action's key" {
+    let a = grouped()
+    open_sheet(mut a, false)
+    assert a.sheet_groups().len() == 3 && a.sheet_rows().len() == 8
+    press(mut a, "g")
+    assert a.sheet.group == "g" && a.sheet_rows().len() == 3 && a.sheet_groups().is_empty() && a.todo.is_empty()
+    // S is the Sound group on the first page, and a command in here.
+    press(mut a, "s")
+    assert wants(a, "run run-command") && wants(a, "hide")
+    // The window keys sit in a group like any other shortcut.
+    a.todo.clear()
+    open_sheet(mut a, false)
+    press(mut a, "wh")
+    assert wants(a, "run move-window") && wants(a, "hide")
+}
+
+test "Delete goes back, Escape closes, and a wrong key says so" {
+    let a = grouped()
+    open_sheet(mut a, false)
+    press(mut a, "gq")
+    assert a.sheet.group == "g" && a.sheet.note == "Nothing is on Q yet." && a.todo.is_empty()
+    sheet_key(mut a, 127i32, 0u8)
+    assert a.sheet.open && a.sheet.group.is_empty() && a.sheet.note.is_empty()
+    sheet_key(mut a, 127i32, 0u8)
+    assert a.sheet.open && a.todo.is_empty()
+    press(mut a, "g")
+    sheet_key(mut a, 27i32, 0u8)
+    assert wants(a, "hide")
+    // A group with nothing that can run isn't shown, and its key says why.
+    for i in 12..15 { a.items[i].on = false }
+    open_sheet(mut a, false)
+    assert a.sheet_groups().len() == 2
+    press(mut a, "g")
+    assert a.sheet.group.is_empty() && a.sheet.note == "Git has nothing in it yet."
+}
+
+test "search looks in every group, from any page" {
+    let a = grouped()
+    open_sheet(mut a, false)
+    press(mut a, "g volume")
+    assert a.sheet.search && a.sheet_rows().len() == 2
+    for _ in 0..6 { sheet_key(mut a, 127i32, 0u8) }
+    assert a.sheet.search && a.sheet.query.is_empty()
+    // One more Delete goes back to the group it started from.
+    sheet_key(mut a, 127i32, 0u8)
+    assert !a.sheet.search && a.sheet.group == "g"
+    // A group's name finds what's in it.
+    press(mut a, " sound")
+    assert a.sheet_rows().len() == 3
+}
+
+test "a group can keep the panel open, except for keys that need the app in front" {
+    let a = grouped()
+    open_sheet(mut a, false)
+    press(mut a, "skkk")
+    let n: u64 = 0
+    for d in a.todo { if d is .Run { .. } { n += 1 } }
+    assert n == 3 && !wants(a, "hide") && a.sheet.group == "s" && a.sheet.ran == a.items[15].uid
+    press(mut a, "q")
+    assert a.sheet.ran == 0u32
+    a.items[15].action = keymonk.actions.Action { kind: .PasteText, value: "hello" }
+    a.allowed.push(a.approval(a.items[15].action))
+    press(mut a, "k")
+    assert wants(a, "hide")
+}
+
+test "a group's own shortcut opens the panel inside it" {
+    let a = grouped()
+    let none: Vec<u32> = []
+    let there = false
+    for (id, c) in wanted(a, mut none) { if id == 40u32 && c == keymonk.keys.parse("ctrl+alt+g").unwrap_or(c) { there = true } }
+    assert there && none.is_empty()
+    fired(mut a, 40u32)
+    assert wants(a, "group g")
+    open_sheet_at(mut a, "g", false)
+    assert a.sheet.open && a.sheet.group == "g"
+    a.todo.clear()
+    fired(mut a, 40u32)
+    assert wants(a, "hide")
+    // Nothing else can have those keys.
+    assert keymonk.store.clash(keymonk.keys.parse("ctrl+alt+g").unwrap_or(keymonk.store.default_leader()), 0u32, a.items, a.set, []) is .Some(_)
+}
+
+test "making a group: it needs a free key" {
+    let a = grouped()
+    a.page = .Leader
+    update(mut a, Msg.NewGroup)
+    assert a.page == Page.Group
+    update(mut a, Msg.SaveGroup)
+    assert a.page == Page.Group && !a.group_problem().is_empty()
+    update(mut a, Msg.Record { rec: .GroupLetter })
+    // W is a group, T a shortcut.
+    record_char(mut a, 119u32)
+    assert a.rec == Rec.GroupLetter && a.rec_note.contains("Windows")
+    record_char(mut a, 116u32)
+    assert a.rec_note.contains("Ghostty")
+    record_char(mut a, 122u32)
+    assert a.rec == Rec.Off && a.group.key == "z"
+    update(mut a, Msg.GroupName { text: "Notes" })
+    update(mut a, Msg.GroupIcon { name: "pencil" })
+    update(mut a, Msg.GroupStay)
+    update(mut a, Msg.Record { rec: .GroupKeys })
+    record_key(mut a, 5u32, keymonk.keys.CTRL | keymonk.keys.ALT, 0u32)
+    assert a.rec == Rec.GroupKeys && a.rec_note.contains("Git")
+    record_key(mut a, 6u32, keymonk.keys.CTRL | keymonk.keys.ALT, 0u32)
+    let_go_of_keys(mut a)
+    a.todo.clear()
+    update(mut a, Msg.SaveGroup)
+    let g = a.set.groups[3]
+    assert a.page == Page.Leader && wants(a, "save") && g.uid >= 100u32 && g.title() == "Notes" && g.icon == "pencil" && g.stay && g.keys == keymonk.keys.parse("ctrl+alt+z")
+}
+
+test "a shortcut goes into a group from its own page" {
+    let a = grouped()
+    update(mut a, Msg.Edit { uid: a.items[0].uid })
+    update(mut a, Msg.ChooseGroup)
+    assert a.pick == Pick.Group
+    update(mut a, Msg.PickGroup { key: "g" })
+    assert a.pick == Pick.Nothing && a.draft.group == "g" && a.draft_problem().is_empty()
+    // The same letter can be used again in another group, but not twice in one.
+    update(mut a, Msg.Record { rec: .Letter })
+    record_char(mut a, 112u32)
+    assert a.rec == Rec.Letter && a.rec_note.contains("git pull")
+    record_char(mut a, 100u32)
+    assert a.draft.leader == "d"
+    update(mut a, Msg.SaveDraft)
+    assert a.items[0].after() == "g d"
+    // A new group made from there comes back with the shortcut in it, unsaved changes and all.
+    update(mut a, Msg.Edit { uid: a.items[1].uid })
+    update(mut a, Msg.Name { text: "Fresh tab" })
+    update(mut a, Msg.ChooseGroup)
+    update(mut a, Msg.NewGroup)
+    a.group.key = "v"
+    update(mut a, Msg.SaveGroup)
+    assert a.page == Page.Edit && a.draft.group == "v" && a.draft.name == "Fresh tab"
+    update(mut a, Msg.Clear { rec: .Letter })
+    update(mut a, Msg.SaveDraft)
+    // A group without a key in it means nothing.
+    assert a.items[1].group.is_empty() && a.items[1].after().is_empty()
+}
+
+test "changing a group's key takes its shortcuts along" {
+    let a = grouped()
+    update(mut a, Msg.EditGroup { key: "g" })
+    a.group.key = "v"
+    update(mut a, Msg.SaveGroup)
+    assert a.items[12].after() == "v p" && a.set.group("g").is_none() && a.set.groups.len() == 3
+    update(mut a, Msg.EditGroup { key: "w" })
+    a.group.key = "x"
+    update(mut a, Msg.SaveGroup)
+    assert a.moves_group() == "x" && a.set.moves[0].after() == "x h"
+}
+
+test "deleting a group keeps its shortcuts, and Undo puts everything back" {
+    let a = grouped()
+    let before = keymonk.store.write(a.set, a.items)
+    update(mut a, Msg.EditGroup { key: "g" })
+    update(mut a, Msg.DeleteGroup)
+    assert a.set.groups.len() == 2 && a.items.len() == 18 && a.items[12].after().is_empty() && a.can_undo() && a.page == Page.Leader
+    update(mut a, Msg.Undo)
+    assert keymonk.store.write(a.set, a.items) == before && !a.can_undo()
+    // If its key was taken meanwhile, it can't.
+    update(mut a, Msg.EditGroup { key: "g" })
+    update(mut a, Msg.DeleteGroup)
+    a.items[5].leader = "g"
+    update(mut a, Msg.Undo)
+    assert a.set.groups.len() == 2 && a.toast_bad
+}
+
+test "the window keys go into a group together" {
+    let a = demo_empty()
+    update(mut a, Msg.Windows)
+    a.page = .Windows
+    update(mut a, Msg.ChooseGroup)
+    update(mut a, Msg.NewGroup)
+    assert a.group.key == "w" && a.group.title() == "Windows"
+    update(mut a, Msg.SaveGroup)
+    assert a.page == Page.Windows && a.moves_group() == "w" && a.set.moves[0].after() == "w h" && a.set.moves[13].after() == "w f"
+    // Every letter is different.
+    for i in 0..a.set.moves.len() { for k in 0..i { assert a.set.moves[i].leader != a.set.moves[k].leader } }
+    // A letter of the person's own stays through a change of group.
+    update(mut a, Msg.Record { rec: .MoveLetter { uid: a.set.moves[0].uid } })
+    record_char(mut a, 97u32)
+    assert a.set.moves[0].after() == "w a"
+    update(mut a, Msg.PickGroup { key: "" })
+    assert a.set.moves[0].after() == "a" && a.set.moves[1].after() == "l"
+    // One that was cleared joins the others again.
+    update(mut a, Msg.PickGroup { key: "w" })
+    update(mut a, Msg.Clear { rec: .MoveLetter { uid: a.set.moves[0].uid } })
+    assert a.set.moves[0].group.is_empty()
+    update(mut a, Msg.Record { rec: .MoveLetter { uid: a.set.moves[0].uid } })
+    record_char(mut a, 104u32)
+    assert a.set.moves[0].after() == "w h"
+    // Untouched, they go away as easily as they came.
+    update(mut a, Msg.PickGroup { key: "" })
+    assert !a.set.moves_changed()
+}
+
+test "a file with groups comes back the same, and one that only names a group gets it" {
+    let a = grouped()
+    let text = keymonk.store.write(a.set, a.items)
+    assert text.contains("after_leader = \"g p\"") && text.contains("stay_open = true") && text.contains("keys = \"ctrl+alt+g\"")
+    if keymonk.store.parse(text) is .Ok { file } {
+        assert file.problems.is_empty() && file.settings.groups.len() == 3 && keymonk.store.write(file.settings, file.items) == text
+    } else { assert false }
+    if keymonk.store.parse("[[shortcut]]\ndo = \"mute\"\nafter_leader = \"Q  m\"\n") is .Ok { file } {
+        assert file.settings.groups.len() == 1 && file.settings.groups[0].title() == "Q" && file.items[0].after() == "q m"
+    } else { assert false }
+    // A file from before groups.
+    let old = keymonk.store.write(demo_full().set, demo_full().items)
+    assert !old.contains("[[group]]")
+}
+
+test "groups that can't work are named, and the rest still do" {
+    let text = """
+[[group]]
+name = "No key"
+[[group]]
+key = "space"
+name = "Bad"
+[[group]]
+key = "w"
+name = "Web"
+icon = "no-such-icon"
+[[group]]
+key = "w"
+name = "Twice"
+[[shortcut]]
+do = "mute"
+after_leader = "w a b"
+[[shortcut]]
+do = "dark-mode"
+after_leader = "w d"
+"""
+    if keymonk.store.parse(text) is .Ok { file } {
+        assert file.settings.groups.len() == 1 && file.settings.groups[0].title() == "Web" && file.settings.groups[0].icon == "folder"
+        assert file.problems.len() == 4 && file.items[0].after().is_empty() && file.items[1].after() == "w d"
+    } else { assert false }
+}
+
+test "importing brings groups along, and never takes a key that's used" {
+    let from = grouped()
+    let text = keymonk.store.write(from.set, from.items)
+    let a = demo_empty()
+    import_text(mut a, text)
+    assert a.set.group("g").is_some() && a.set.group("s").is_some() && a.items[12].after() == "g p"
+    // With a Git group of their own, the new shortcuts join it.
+    let b = demo_empty()
+    b.set.groups = [keymonk.store.Group { uid: 90u32, key: "g", name: "Mine", icon: "star" }]
+    b.items = [keymonk.store.Shortcut { uid: 91u32, leader: "s", action: keymonk.actions.Action { kind: .ScreenSaver } }]
+    import_text(mut b, text)
+    assert b.set.groups.len() == 1 && b.set.groups[0].title() == "Mine"
+    // S was a shortcut's letter already, so the Sound group can't come.
+    for s in b.items { assert s.group.is_empty() || s.group == "g" }
+}
+
+test "editing the file by hand keeps an open group in place" {
+    let a = grouped()
+    let uid = a.set.groups[0].uid
+    update(mut a, Msg.EditGroup { key: "g" })
+    take_text(mut a, keymonk.store.write(a.set, a.items))
+    assert a.set.groups[0].uid == uid && a.group.uid == uid
+    take_text(mut a, "")
+    assert a.set.groups.is_empty() && a.group.uid == 0u32
+}

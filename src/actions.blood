@@ -137,6 +137,12 @@ pub fn Group.title(g: Group) -> str {
     match g { .Apps => "Apps", .Open => "Files and links", .System => "Mac controls", .Developer => "Commands and text" }
 }
 
+/// Whether the leader panel can stay open after this. Not when it brings something to the front, or types
+/// into the app there: the panel would be in the way.
+pub fn Kind.panel_may_stay(k: Kind) -> bool {
+    match k { .DarkMode | .KeepAwake | .Mute | .VolumeUp | .VolumeDown | .RunCommand | .RunScript | .CopyText | .DoNotDisturb | .MoveWindow => true, _ => false }
+}
+
 pub fn Kind.icon(k: Kind) -> str {
     match k {
         .OpenApp => "app-window", .NewTab => "square-plus", .NewWindow => "copy-plus", .QuitApp => "circle-x",

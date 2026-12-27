@@ -25,12 +25,14 @@
 - **See what's running:** a command's last line, a button to stop it, and one to open it in Terminal, Ghostty,
   Rex and others.
 - **Leader key:** press Option K, then one letter, so you remember words and not key positions.
+- **Groups:** put a set of shortcuts behind one letter. Option K, W, H is the left half of the screen, and a group
+  can stay open to press several keys in a row.
 - **Warnings about clashes** with macOS, common app shortcuts and your own.
 - **One plain file** for everything, ready for your dotfiles.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/leader-dark.png">
-  <img src="docs/images/leader-light.png" width="540" alt="The leader panel, showing which letter runs which shortcut">
+  <img src="docs/images/leader-light.png" width="540" alt="The leader panel, showing which letter runs which shortcut, and three groups">
 </picture>
 
 ## Install

@@ -59,7 +59,7 @@ test "clashes name what's in the way" {
     assert soft
     let sys = keymonk.keys.parse("cmd+space") ?? default_leader()
     assert clash(sys, 0u32, items, set, [sys]).is_some()
-    assert leader_clash("s", 0u32, items).is_some() && leader_clash("s", 100u32, items).is_none() && leader_clash("", 0u32, items).is_none()
+    assert leader_clash("", "s", 0u32, items, []).is_some() && leader_clash("", "s", 100u32, items, []).is_none() && leader_clash("", "", 0u32, items, []).is_none()
 }
 
 test "approvals are kept in their own file" {

@@ -57,6 +57,17 @@ pub fn Place.title(p: Place) -> str {
     }
 }
 
+/// The letter after the leader, inside a group: H J K L and Y U B N point the way they do in old terminal
+/// programs, and the rest are first letters.
+pub fn Place.letter(p: Place) -> str {
+    match p {
+        .LeftHalf => "h", .RightHalf => "l", .TopHalf => "k", .BottomHalf => "j",
+        .TopLeft => "y", .TopRight => "u", .BottomLeft => "b", .BottomRight => "n",
+        .LeftThird => "1", .MiddleThird => "2", .RightThird => "3", .LeftTwoThirds => "4", .RightTwoThirds => "5",
+        .Fill => "f", .Centre => "c", .Restore => "z", .NextDisplay => "d",
+    }
+}
+
 /// The keys each one starts with. Letters come with Shift too, since Control Option and a letter is
 /// what most people give their own shortcuts.
 pub fn Place.keys(p: Place) -> str {

@@ -225,9 +225,14 @@ priv fn keycaps(t: Theme, mut v: ui.View<Msg>, key: str, caps: Vec<str>, big: bo
     }
 }
 
-/// The leader and its letter as one key, so the pair reads as a second way to press.
-priv fn leader_pill(t: Theme, mut v: ui.View<Msg>, key: str, name: str, quiet: bool) {
-    let cap = match keymonk.keys.code_of(name) { .Some(k) => keymonk.keys.cap_of(k), .None => name.clone() }
+/// What to press after the leader, as the keys say it: "S", or "W H" in a group.
+priv fn after_text(s: keymonk.store.Shortcut) -> str {
+    let last = keymonk.store.cap_text(s.leader)
+    if s.group.is_empty() || s.leader.is_empty() { last } else { "${keymonk.store.cap_text(s.group)} $last" }
+}
+
+/// The leader and what follows it as one key, so the pair reads as a second way to press.
+priv fn leader_pill(t: Theme, mut v: ui.View<Msg>, key: str, cap: str, quiet: bool) {
     let ink = c(if quiet { t.faint } else { t.text })
     let st = v.style(ui.Style { bg: .Some(c(t.key)), radius: 4.5 })
     v.row(key, ui.Box { w: .Hug, h: px(19.0), align: .Center, gap: 4.0, style: st, pad: ui.Insets { left: 5.0, right: 6.0 } }) { mut v =>
@@ -236,8 +241,7 @@ priv fn leader_pill(t: Theme, mut v: ui.View<Msg>, key: str, name: str, quiet: b
     }
 }
 
-priv fn pill_width(mut v: ui.View<Msg>, name: str) -> f32 {
-    let cap = match keymonk.keys.code_of(name) { .Some(k) => keymonk.keys.cap_of(k), .None => name.clone() }
+priv fn pill_width(mut v: ui.View<Msg>, cap: str) -> f32 {
     26.0 + v.measure_text(cap, font(11.0, ui.FACE_MEDIUM)).ceil()
 }
 

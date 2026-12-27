@@ -27,7 +27,7 @@ test "draws first launch and every page of it" {
 
 test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "removed", "runlist", "update", "update-light", "toast", "badtoast"] { draws(v) } }
 
-test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
+test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "groupleader", "groupleader-light", "group", "groupnew", "groupkey", "grouppick", "groupedit", "groupwindows", "grouplist", "groupgone", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws every page beside the glass sidebar" {
     for v in ["glass", "glass-light", "wide", "wide-light"] { draws(v) }
@@ -124,7 +124,8 @@ test "five hundred shortcuts draw" {
 test "every icon a page names exists" {
     let have = icon_kinds()
     for k in keymonk.actions.all() { assert have.contains(k.icon()) }
-    for n in ["search", "x", "plus", "chevron-left", "chevrons-up-down", "check", "circle-check", "triangle-alert", "info", "play", "trash-2", "settings", "shield-check", "shield-alert", "lightbulb", "list", "user-round", "globe", "upload", "download", "file-text", "lock", "corner-down-left", LEADER_ICON, "option", "command", "arrow-big-up", "chevron-up", "keyboard", "app-window"] { assert have.contains(n) }
+    for n in ["search", "x", "plus", "chevron-left", "chevrons-up-down", "check", "circle-check", "triangle-alert", "info", "play", "trash-2", "settings", "shield-check", "shield-alert", "lightbulb", "list", "user-round", "globe", "upload", "download", "file-text", "lock", "corner-down-left", LEADER_ICON, "option", "command", "arrow-big-up", "chevron-up", "chevron-right", "pencil", "keyboard", "app-window"] { assert have.contains(n) }
+    for n in keymonk.store.GROUP_ICONS { assert have.contains(n) }
 }
 
 /// Draws until clicks land where they show.
@@ -213,4 +214,56 @@ test "the list groups by what a shortcut works on, and its rows go where they sh
 
 test "draws chains, snippets, scripts and Apple Shortcuts" {
     for v in ["chain", "chain-light", "step", "steptaken", "chainreview", "named", "namednone", "nonames", "quiet", "quietset", "paste", "pastelines", "pastelines-light", "script", "blocked", "blocked-light", "blockedfox", "scriptreview"] { draws(v) }
+}
+
+test "the panel shows groups, and a click opens one" {
+    let a = demo("sheetgroups")
+    let host = ui.Window.headless(.Dark)
+    let (w, h) = sheet_window(a)
+    let scene = ui.Scene.open<Msg>(2048u64, w, h)
+    scene.prefer(.Instant)
+    for _ in 0..2u64 { scene.invalidate(); let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw_sheet) }
+    // Four rows of shortcuts, the line, then the groups: Git is the first, on the left.
+    let y = SHEET_AIR + SHEET_TOP + 7.0 + 4.0 * SHEET_ROW + SHEET_SPLIT + SHEET_ROW / 2.0
+    for i in [ui.Input.Move { x: SHEET_AIR + 120.0, y }, ui.Input.Down { x: SHEET_AIR + 120.0, y }, ui.Input.Up { x: SHEET_AIR + 120.0, y }] { scene.input_with(mut a, i, draw_sheet, on) }
+    assert a.sheet.group == "g" && a.sheet_rows().len() == 3 && sheet_height(a) < h - SHEET_AIR * 2.0
+    for name in ["sheetgroup", "sheetstay", "sheetall"] { let b = demo(name); scene.invalidate(); let _ = scene.step_with(b, mut host, ui.OutlineText {}, draw_sheet) }
+    scene.close()
+}
+
+test "a new group's name field takes the keyboard" {
+    let a = demo("groupnew")
+    let host = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    scene.prefer(.Instant)
+    settle(a, mut scene, mut host)
+    scene.input_with(mut a, ui.Input.Focus { id: field_id(a, "group-name") }, draw, on)
+    settle(a, mut scene, mut host)
+    scene.input_with(mut a, ui.Input.Commit { text: "Mail" }, draw, on)
+    assert a.group.name == "Mail"
+    scene.close()
+}
+
+test "no groups, forty of them and long names all draw at every size" {
+    let host = ui.Window.headless(.Dark)
+    for many in [0u64, 1, 40] {
+        let a = demo_full()
+        for i in 0..many { a.set.groups.push(keymonk.store.Group { uid: 900u32 + i.to_u32(), key: "x$i", name: "A group with a very long name that never seems to end, number $i", icon: "star", stay: true }); a.items[i % a.items.len()].group = "x$i" }
+        for (w, h) in [(420.0f32, 320.0f32), (560.0f32, 420.0f32), (900.0f32, 620.0f32)] {
+            a.w = w
+            a.h = h
+            for p in [Page.Leader, Page.Windows, Page.List] {
+                a.page = p
+                a.set.windows = true
+                let scene = ui.Scene.open<Msg>(4096u64, w, h)
+                let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw)
+                scene.close()
+            }
+        }
+        a.sheet = Sheet { open: true }
+        assert sheet_height(a) < 560.0
+        let scene = ui.Scene.open<Msg>(4096u64, SHEET_W + SHEET_AIR * 2.0, sheet_height(a) + SHEET_AIR * 2.0)
+        let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw_sheet)
+        scene.close()
+    }
 }
