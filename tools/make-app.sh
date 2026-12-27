@@ -19,6 +19,7 @@ cp assets/Info.plist "$app/Contents/Info.plist"
 
 # "-" signs it for this Mac only. macOS then treats every rebuild as a new app and may ask for
 # its permissions again. If you have a signing identity, KEYMONK_SIGN="its name" keeps them.
-codesign --force --sign "${KEYMONK_SIGN:--}" "$app"
+# The hardened runtime keeps other programs from loading their code into Keymonk and using its permissions.
+codesign --force --options runtime --entitlements assets/Keymonk.entitlements --sign "${KEYMONK_SIGN:--}" "$app"
 codesign --verify "$app"
 echo "Made $app"
