@@ -1,0 +1,264 @@
+/// Keeping Keymonk up to date: it asks GitHub for the newest release once a day, downloads and
+/// checks it in the background, and swaps the app when the person chooses to restart.
+///
+/// Each step is one program with fixed arguments and no shell, except the last, which waits for
+/// Keymonk to quit before opening the new copy.
+namespace keymonk.updates
+
+pub const FEED: str = "https://api.github.com/repos/vaibhavshn/keymonk/releases/latest"
+pub const DOWNLOADS: str = "https://github.com/vaibhavshn/keymonk/releases/download/"
+pub const APP_ID: str = "app.keymonk.Keymonk"
+pub const DAY: u64 = 86_400_000_000_000u64
+
+/// What the pages show.
+@derive(Copy, Eq)
+pub enum Stage {
+    /// Nothing known yet, or the last look failed quietly.
+    Idle
+    Looking
+    /// The newest version is this one.
+    Newest
+    Downloading
+    /// A newer version is downloaded and checked.
+    Ready
+    /// macOS didn't let Keymonk replace itself, so the person has to move the new copy.
+    ByHand
+    /// The last look that the person asked for failed; `why` says how.
+    Failed
+    /// Keymonk isn't in a place it can update, such as a build folder or a disk image.
+    Unavailable
+}
+
+/// The part of this the pages read.
+pub struct News {
+    pub stage: Stage = .Idle
+    pub version: str = ""
+    pub why: str = ""
+    /// The person put the sidebar's note away. Settings and the menu still offer it.
+    pub later: bool = false
+}
+
+pub fn News.waiting(n: News) -> bool { n.stage == Stage.Ready || n.stage == Stage.ByHand }
+
+pub struct Release { pub version: str, pub url: str, pub sha: str }
+
+/// Where releases come from. Tests use a folder on this computer.
+pub struct Source { pub feed: str, pub downloads: str, pub protocol: str = "=https" }
+
+pub fn github() -> Source { Source { feed: FEED, downloads: DOWNLOADS } }
+
+@derive(Copy, Eq)
+priv enum Step { Rest, Ask, Fetch, Unpack, Verify }
+
+pub struct Updater {
+    priv from: Source
+    /// Keymonk.app itself, or "" when it runs as a plain program.
+    priv app: str
+    /// A folder of Keymonk's own for the download.
+    priv dir: str
+    priv step: Step = .Rest
+    priv jobs: Vec<keymonk.Job> = []
+    priv found: Option<Release> = .None
+    priv next_at: u64 = 0
+    /// The person pressed "Check now", so they hear how it went.
+    priv asked: bool = false
+}
+
+/// macOS runs an app that was never moved from a random read-only place, and a disk image is
+/// read-only too.
+pub fn can_update(app: str) -> bool { app.ends_with(".app") && !app.contains("/AppTranslocation/") && !app.starts_with("/Volumes/") }
+
+pub fn updater(move from: Source, app: str, dir: str) -> Updater {
+    Updater { from, app: if can_update(app) { app.clone() } else { "" }, dir: dir.clone() }
+}
+
+pub fn Updater.able(u: Updater) -> bool { !u.app.is_empty() }
+
+pub fn Updater.busy(u: Updater) -> bool { u.step != Step.Rest }
+
+// ---- reading a release ----
+
+/// "1.2.3" as numbers, or None for anything else.
+pub fn numbers(v: str) -> Option<(u64, u64, u64)> {
+    let p = v.split(".")
+    if p.len() != 3 { return .None }
+    let out: Vec<u64> = []
+    for part in p {
+        if part.is_empty() || part.len() > 6 { return .None }
+        for i in 0..part.len() { let b = part.byte(i); if b < '0' || b > '9' { return .None } }
+        out.push(std.num.parse_u64(part) ?? 0)
+    }
+    .Some((out[0], out[1], out[2]))
+}
+
+pub fn newer(a: str, than: str) -> bool {
+    let .Some(x) = numbers(a) else { return false }
+    let .Some(y) = numbers(than) else { return false }
+    if x.0 != y.0 { return x.0 > y.0 }
+    if x.1 != y.1 { return x.1 > y.1 }
+    x.2 > y.2
+}
+
+/// The Mac download in GitHub's answer. None when anything about it looks wrong.
+pub fn read_release(text: str, downloads: str) -> Option<Release> {
+    let r: Result<Option<Release>, std.json.Bad> = try read_json(text, downloads)
+    match move r { .Ok(v) => v, .Err(_) => .None }
+}
+
+priv fn read_json(text: str, downloads: str) -> Option<Release> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let top = std.json.Cursor.new(bytes)
+    if top.bool_or("draft", false)? || top.bool_or("prerelease", false)? { return .None }
+    let tag = top.str_or("tag_name", "")?
+    if !tag.starts_with("v") { return .None }
+    let version: str = tag[1..tag.len()].clone()
+    if numbers(version).is_none() { return .None }
+    let .Some(assets) = top.opt_field("assets")? else { return .None }
+    let name = "Keymonk-$version-arm64.zip"
+    while assets.next_elem()? is .Some(x) {
+        if x.str_or("name", "")? != name { continue }
+        let url = x.str_or("browser_download_url", "")?
+        let digest = x.str_or("digest", "")?
+        // Only this project's own downloads, and only with a checksum to hold them to.
+        if url != "$downloads$tag/$name" || !digest.starts_with("sha256:") || digest.len() != 71 { return .None }
+        return .Some(Release { version, url, sha: digest[7..71].clone() })
+    }
+    .None
+}
+
+/// Whether an unpacked copy says it's Keymonk, in the version the release promised.
+priv fn is_ours(app: str, version: str) -> bool needs { std.sys.Fs } {
+    let t = std.sys.Fs.read_text("$app/Contents/Info.plist") ?? ""
+    t.contains("<key>CFBundleIdentifier</key><string>$APP_ID</string>") && t.contains("<key>CFBundleShortVersionString</key><string>$version</string>")
+}
+
+// ---- looking and downloading ----
+
+/// Asks for a look right now. `by_hand` is the button; the daily look keeps failures to itself.
+pub fn Updater.look(mut u: Updater, mut n: News, now: u64, by_hand: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !u.able() { n.stage = .Unavailable; return }
+    if by_hand { u.asked = true }
+    if u.busy() || n.waiting() { return }
+    u.next_at = now + DAY
+    let _ = try std.sys.Fs.remove_tree(u.dir)
+    let _ = try std.sys.Fs.make_dir_all(u.dir)
+    n.stage = .Looking
+    n.why = ""
+    u.run(mut n, Step.Ask, "/usr/bin/curl", curl(u.from, "20", "2000000", "${u.dir}/release.json", u.from.feed))
+}
+
+priv fn curl(from: Source, most_time: str, most_size: str, to: str, url: str) -> Vec<str> {
+    ["-q", "-fsSL", "--proto", from.protocol.clone(), "--proto-redir", from.protocol.clone(), "--connect-timeout", "15", "--max-time", most_time.clone(), "--max-filesize", most_size.clone(), "-o", to.clone(), "--", url.clone()]
+}
+
+priv fn Updater.run(mut u: Updater, mut n: News, step: Step, program: str, args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    u.step = step
+    let why = keymonk.start(mut u.jobs, keymonk.actions.Step.Run { program: program.clone(), args: args.clone(), folder: "", label: "", controls: "" }, false)
+    if !why.is_empty() { u.fail(mut n, "Something Keymonk needs is missing from this Mac.") }
+}
+
+priv fn Updater.fail(mut u: Updater, mut n: News, why: str) needs { std.sys.Fs } {
+    u.step = .Rest
+    u.found = .None
+    let _ = try std.sys.Fs.remove_tree(u.dir)
+    n.stage = if u.asked { Stage.Failed } else { Stage.Idle }
+    n.why = if u.asked { why.clone() } else { "" }
+    n.version = ""
+    u.asked = false
+}
+
+/// Moves on when the running step has finished, and starts the daily look when it's due.
+/// Answers whether anything the pages show changed.
+pub fn Updater.tick(mut u: Updater, mut n: News, now: u64, on: bool, current: str, mut rx: std.bytes.Bytes) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if u.step == Step.Rest {
+        if !on || !u.able() || n.waiting() || now < u.next_at { return false }
+        // The first look waits until Keymonk has settled in.
+        if u.next_at == 0 { u.next_at = now + 10_000_000_000u64; return false }
+        u.look(mut n, now, false)
+        return true
+    }
+    let said = keymonk.collect(mut u.jobs, mut rx)
+    if !u.jobs.is_empty() { return false }
+    let ok = said.is_empty()
+    match u.step {
+        .Rest => {}
+        .Ask => {
+            if !ok { u.fail(mut n, "Couldn't find a release on GitHub. Check your connection, or try later."); return true }
+            let r = read_release(std.sys.Fs.read_text("${u.dir}/release.json") ?? "", u.from.downloads)
+            let .Some(r2) = r else { u.fail(mut n, "GitHub's answer didn't make sense, so nothing was downloaded."); return true }
+            if !newer(r2.version, current) {
+                u.step = .Rest
+                u.asked = false
+                n.stage = .Newest
+                let _ = try std.sys.Fs.remove_tree(u.dir)
+                return true
+            }
+            n.stage = .Downloading
+            n.version = r2.version.clone()
+            let args = curl(u.from, "600", "200000000", "${u.dir}/Keymonk.zip", r2.url)
+            u.found = .Some(r2)
+            u.run(mut n, Step.Fetch, "/usr/bin/curl", args)
+        }
+        .Fetch => {
+            if !ok { u.fail(mut n, "The download didn't finish. Keymonk will try again."); return true }
+            let data = std.sys.Fs.read("${u.dir}/Keymonk.zip") ?? []
+            let want = match u.found { .Some(r) => r.sha.clone(), .None => "" }
+            if data.is_empty() || keymonk.actions.hex(std.crypto.sha256(data)) != want { u.fail(mut n, "The download was damaged, so Keymonk threw it away."); return true }
+            u.run(mut n, Step.Unpack, "/usr/bin/ditto", ["-x", "-k", "${u.dir}/Keymonk.zip", "${u.dir}/new"])
+        }
+        .Unpack => {
+            if !ok || !is_ours(u.fresh(), n.version) { u.fail(mut n, "The download wasn't a Keymonk app, so Keymonk threw it away."); return true }
+            u.run(mut n, Step.Verify, "/usr/bin/codesign", ["--verify", "--deep", "--strict", u.fresh()])
+        }
+        .Verify => {
+            if !ok { u.fail(mut n, "The new version's signature is broken, so Keymonk threw it away."); return true }
+            u.step = .Rest
+            u.asked = false
+            n.stage = .Ready
+            n.later = false
+        }
+    }
+    true
+}
+
+/// The downloaded copy.
+pub fn Updater.fresh(u: Updater) -> str { "${u.dir}/new/Keymonk.app" }
+
+// ---- installing ----
+
+/// Puts the new copy where Keymonk is, keeping the old one until the next start. The old one goes
+/// back if the new one can't take its place.
+pub fn Updater.swap(mut u: Updater, mut n: News) -> bool needs { std.sys.Fs } {
+    if n.stage != Stage.Ready || !u.able() { return false }
+    let old = "${u.dir}/old"
+    let _ = try std.sys.Fs.remove_tree(old)
+    let _ = try std.sys.Fs.make_dir_all(old)
+    let away = is_ours(u.fresh(), n.version) && (try std.sys.Fs.rename(u.app, "$old/Keymonk.app")).is_ok()
+    if away {
+        if (try std.sys.Fs.rename(u.fresh(), u.app)).is_ok() {
+            let _ = try std.sys.Fs.write("${u.dir}/installed", std.bytes.of_str(n.version))
+            return true
+        }
+        let _ = try std.sys.Fs.rename("$old/Keymonk.app", u.app)
+    }
+    n.stage = .ByHand
+    false
+}
+
+/// The program that opens the new copy once this one has gone.
+pub fn Updater.reopen(u: Updater, pid: u32) -> keymonk.actions.Step {
+    let wait = "n=0; while /bin/kill -0 \"$$1\" 2>/dev/null && [ $$n -lt 100 ]; do /bin/sleep 0.1; n=$$((n+1)); done; exec /usr/bin/open \"$$2\""
+    keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", wait, "keymonk", "$pid", u.app.clone()], folder: "", label: "Open Keymonk again", controls: "" }
+}
+
+/// Clears what the last update left behind. Answers whether this is the first start after one.
+pub fn Updater.settle(u: Updater, current: str) -> bool needs { std.sys.Fs } {
+    let mark = std.sys.Fs.read_text("${u.dir}/installed") ?? ""
+    let _ = try std.sys.Fs.remove_tree(u.dir)
+    mark.trim() == current
+}
+
+pub fn Updater.close(move u: Updater) needs { std.sys.Process } {
+    let Updater { jobs, .. } = move u
+    keymonk.let_go(move jobs)
+}

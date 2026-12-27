@@ -22,6 +22,8 @@ pub fn main() -> u8 {
     }
 }
 
+const UPDATE_DIR: str = "app.keymonk.Keymonk.update"
+
 pub const HELP: str = """
 Keymonk: your own keyboard shortcuts for opening apps and doing things on a Mac.
 
@@ -58,6 +60,7 @@ pub struct Desk {
     pub focus: str = ""
     pub show_window: bool = false
     pub copy: Option<str> = .None
+    pub up: keymonk.updates.Updater
 }
 
 pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Objc, keymonk.mac.Callbacks } {
@@ -92,7 +95,9 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     a.home = home.clone()
     a.path = paths.file.clone()
     a.now = std.sys.Clock.now()
-    let desk = Desk { paths }
+    let up = keymonk.updates.updater(keymonk.updates.github(), keymonk.mac.bundle(), if std.os.target() is .MacOs { "$home/Library/Caches/$UPDATE_DIR" } else { "$home/.cache/$UPDATE_DIR" })
+    if !up.able() { a.news.stage = .Unavailable }
+    let desk = Desk { paths, up: move up }
     let first = !(std.sys.Fs.exists(desk.paths.file) ?? false)
     a.allowed = keymonk.store.read_allowed(desk.paths.approved)
     if !first { read_file(mut a, mut desk) }
@@ -132,6 +137,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     add_used(mut a)
     refresh_state(mut a)
     if quiet { let _ = sh.set_dock_icon_visible(false) } else { desk.show_window = true }
+    if desk.up.settle(VERSION) { a.say("Keymonk is now version $VERSION.", false) }
 
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
     let ime: buf<u8> = std.buf.filled<u8>(1024, 0u8)
@@ -182,6 +188,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         for said in collect(mut desk.jobs, mut rx) { a.say(said, true) }
         press_when_ready(mut a, mut desk)
         watch_awake(mut a, desk)
+        if desk.up.tick(mut a.news, a.now, a.set.updates, VERSION, mut rx) { offer_update(a, desk); a.dirty = true }
         if !a.toast.is_empty() && a.now > a.toast_until { a.toast = ""; a.dirty = true }
 
         if desk.look { desk.look = false; set_look(mut a, mut sh, mut sheet, mut hud) }
@@ -255,8 +262,9 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
 
 /// Commands keep running when Keymonk quits; the one keeping the Mac awake ends with it.
 priv fn stop(move desk: Desk) needs { std.sys.Process } {
-    let Desk { jobs, .. } = move desk
+    let Desk { jobs, up, .. } = move desk
     let_go(move jobs)
+    keymonk.updates.Updater.close(move up)
 }
 
 priv fn draw_main(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost } {
@@ -332,6 +340,7 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
             keymonk.mac.TAG_OPEN => desk.show_window = true,
             keymonk.mac.TAG_SHEET => { a.sheet.search = true; desk.show_sheet = true }
             keymonk.mac.TAG_PAUSE => update(mut a, Msg.Pause),
+            keymonk.mac.TAG_UPDATE => update(mut a, Msg.InstallUpdate),
             keymonk.mac.TAG_QUIT => a.quit = true,
             _ => {}
         }
@@ -426,10 +435,28 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                 .ReadProfiles => a.profiles = keymonk.browsers.read(a.draft.action.app_id, a.home),
                 .Blur => desk.blur = true,
                 .Focus { id } => desk.focus = id,
+                .LookForUpdate => desk.up.look(mut a.news, a.now, true),
+                .InstallUpdate => install_update(mut a, mut desk),
                 .Quit => a.quit = true,
             }
         }
     }
+}
+
+priv fn offer_update(a: App, desk: Desk) needs { keymonk.mac.Objc } {
+    keymonk.mac.show_update(desk.bar, match a.news.stage { .Ready => "Restart to Update to ${a.news.version}", .ByHand => "Show Keymonk ${a.news.version}", _ => "" })
+}
+
+/// Swaps the app and opens it again, or shows the new copy when macOS didn't allow that.
+priv fn install_update(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, keymonk.mac.Objc } {
+    if a.news.stage == keymonk.updates.Stage.Ready && desk.up.swap(mut a.news) {
+        let why = start(mut desk.jobs, desk.up.reopen(std.sys.Process.pid()), false)
+        // The new version is in place either way.
+        if why.is_empty() { a.quit = true } else { a.say("Keymonk is updated. Quit it and open it again.", true) }
+        return
+    }
+    offer_update(a, desk)
+    if a.news.stage == keymonk.updates.Stage.ByHand { open_with(mut a, mut desk, ["-R", desk.up.fresh()], "Show the new version") }
 }
 
 priv fn choose(folder: bool, a: App) -> Option<str> needs { ui.desktop.Host } {

@@ -1,7 +1,7 @@
 /// Keymonk: your own keyboard shortcuts for opening apps and doing things on a Mac.
 Package {
     name: "keymonk"
-    version: "0.3.0"
+    version: "0.4.0"
     entry: "keymonk.main"
     src: "src"
     caps: [.Fs, .Clock, .Process, .Env, .Stdio]
@@ -29,7 +29,7 @@ Package {
             "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setAction:", "sendActionOn:", "performClick:",
             "NSApplication", "sharedApplication", "currentEvent", "type", "modifierFlags", "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setTemplate:", "imageNamed:",
             "NSMenu", "new", "addItem:", "addItemWithTitle:action:keyEquivalent:", "separatorItem", "NSMenuItem",
-            "setTarget:", "setTag:", "tag", "setTitle:",
+            "setTarget:", "setHidden:", "setTag:", "tag", "setTitle:",
             "NSObject", "NSDistributedNotificationCenter", "defaultCenter", "addObserver:selector:name:object:",
             "SMAppService", "mainAppService", "registerAndReturnError:", "unregisterAndReturnError:", "status",
             "openSystemSettingsLoginItems", "mainMenu", "numberOfItems", "itemAtIndex:", "submenu", "keyEquivalent", "setKeyEquivalent:",

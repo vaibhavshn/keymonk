@@ -29,8 +29,25 @@ export HOMEBREW_GITHUB_API_TOKEN="$(gh auth token)"
 If you built Keymonk yourself before, quit it and move that copy out of Applications first.
 
 Apple hasn't notarized Keymonk, so macOS blocks its first launch. Open it once, then choose
-**Open Anyway** in System Settings, Privacy & Security. An update can ask for this, and for
-Keymonk's own permissions, again. `brew upgrade --cask keymonk` gets the newest version.
+**Open Anyway** in System Settings, Privacy & Security.
+
+## Or download it
+
+Each [release](https://github.com/vaibhavshn/keymonk/releases) has the app in a zip. Unpack it, drag
+Keymonk into Applications, and allow the first launch as above.
+
+## Updates
+
+Once a day Keymonk asks GitHub for the newest release, downloads it in the background, and checks its
+checksum and signature. Then a note in the sidebar, a line in the menu bar menu and a dot on the icon
+offer to restart. Nothing installs until you choose that, and Settings has a switch to turn it off.
+
+It's the same however you installed it. Homebrew knows Keymonk updates itself, so `brew upgrade`
+leaves it alone. Two things to know:
+
+- Updates need public releases, so they find nothing while this repository is private.
+- macOS sees each version as a new app until Keymonk is signed with an Apple Developer ID, so it may
+  ask for the permissions below again after an update.
 
 ## Build it yourself
 
@@ -135,7 +152,8 @@ identity, `KEYMONK_SIGN="its name" tools/make-app.sh` avoids that.
 ## Safety
 
 - Keymonk asks macOS for its own shortcuts and nothing else, so it never sees what you type.
-- It makes no network connections.
+- Its only network connections are the daily look for a new version on GitHub, and its download. Turn
+  that off in Settings and it makes none.
 - A command, Apple Shortcut, key press or file open that arrives in the file or an import stays off
   until you've seen the whole of it and allowed it. Changing one letter asks again. What you've
   allowed is kept apart from the file, in `~/Library/Application Support/Keymonk/allowed`.
@@ -172,6 +190,7 @@ tests and builds Keymonk on a Mac, makes a GitHub release with the app in it, an
 | `src/store.blood` | The shortcuts file and clash checks |
 | `src/mac.blood` | Every call to macOS |
 | `src/model.blood` | The state, and what each click and key changes |
+| `src/updates.blood` | Finding, checking and installing new versions |
 | `src/run.blood`, `src/main.blood` | Running shortcuts, and the main loop |
 | `src/kit.blood`, `src/draw.blood`, `src/pages.blood` | The controls, pages and panels |
 

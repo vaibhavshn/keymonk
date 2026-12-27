@@ -25,9 +25,9 @@ test "draws first launch and every page of it" {
     for v in ["first", "first-light"] { draws(v) }
 }
 
-test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "toast", "badtoast"] { draws(v) } }
+test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "update", "update-light", "toast", "badtoast"] { draws(v) } }
 
-test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "perm", "settings"] { draws(v) } }
+test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "perm", "settings", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws the editor in every state" { for v in ["new", "apps", "record", "holding", "taken", "edit", "profiles", "command", "clash", "press"] { draws(v) } }
 

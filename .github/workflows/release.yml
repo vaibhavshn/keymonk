@@ -61,6 +61,21 @@ jobs:
           test "$(build/Keymonk.app/Contents/MacOS/keymonk --version)" = "Keymonk $VERSION"
           ditto -c -k --keepParent build/Keymonk.app "build/Keymonk-$VERSION-arm64.zip"
 
+      - name: Start it
+        run: |
+          open build/Keymonk.app
+          sleep 5
+          pgrep -x keymonk
+          screencapture -x build/started.png || true
+          pkill -x keymonk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: started
+          path: build/started.png
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Release
         run: |
           gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip" \
@@ -80,3 +95,9 @@ jobs:
           git add Casks/keymonk.rb
           git commit -m "Point Homebrew at Keymonk $VERSION"
           git push origin HEAD:main
+
+      - name: Install it with Homebrew
+        run: |
+          brew tap "$GITHUB_REPOSITORY" "$GITHUB_WORKSPACE"
+          HOMEBREW_GITHUB_API_TOKEN="$GH_TOKEN" brew install --cask "$GITHUB_REPOSITORY/keymonk"
+          test "$(plutil -extract CFBundleShortVersionString raw /Applications/Keymonk.app/Contents/Info.plist)" = "$VERSION"

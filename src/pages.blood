@@ -336,7 +336,7 @@ priv fn permissions_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
             }
             hairline(t, mut v, "l3")
-            perm_row(t, mut v, "net", "globe", "The internet", "Never used", t.good, "Keymonk makes no connections of its own. A link opens in your browser, and a command does whatever you wrote.", w - 2.0) { mut _v => }
+            perm_row(t, mut v, "net", "globe", "The internet", if a.set.updates { "Only for updates" } else { "Never used" }, t.good, if a.set.updates { "Once a day Keymonk asks GitHub for a new version of itself, and sends nothing about you or your shortcuts. You can turn that off in Settings." } else { "Keymonk makes no connections of its own. A link opens in your browser, and a command does whatever you wrote." }, w - 2.0) { mut _v => }
         }
     }
 }
@@ -391,7 +391,35 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.row("ver", ui.Box { w: .Fill, pad: ui.Insets { top: 6.0, left: 2.0 } }) { mut v => tx(mut v, "t", "Keymonk $VERSION", c(t.faint), 11.0, ui.FACE_REGULAR) }
+        v.spacer("s2", .Fill, px(8.0))
+        heading(t, mut v, "h3", "Updates")
+        panel(t, mut v, "updates") { mut v =>
+            let able = a.news.stage != keymonk.updates.Stage.Unavailable
+            set_row(t, mut v, "auto", "Keep Keymonk up to date", "Looks on GitHub once a day, and downloads a new version for you. Nothing installs until you say so.", iw, 40.0) { mut v => toggle(t, mut v, "s", "Keep Keymonk up to date", a.set.updates, Msg.Updates) }
+            hairline(t, mut v, "l1")
+            let side: f32 = if !able { 0.0 } else if a.news.waiting() { 130.0 } else { 100.0 }
+            set_row(t, mut v, "now", "Keymonk $VERSION", update_words(a), iw, side) { mut v =>
+                match a.news.stage {
+                    .Ready => button(t, mut v, "b", "Restart to update", "", Look.Main, Msg.InstallUpdate),
+                    .ByHand => button(t, mut v, "b", "Show in Finder", "", Look.Plain, Msg.InstallUpdate),
+                    .Unavailable | .Looking | .Downloading => {}
+                    _ => button(t, mut v, "b", "Check now", "", Look.Plain, Msg.LookForUpdate),
+                }
+            }
+        }
+    }
+}
+
+priv fn update_words(a: App) -> str {
+    match a.news.stage {
+        .Idle => "",
+        .Looking => "Looking for a new version\u{2026}",
+        .Newest => "This is the newest version.",
+        .Downloading => "Downloading ${a.news.version}\u{2026}",
+        .Ready => "Version ${a.news.version} is ready. Your shortcuts stay as they are.",
+        .ByHand => "macOS didn't let Keymonk replace itself. Quit Keymonk, then drag version ${a.news.version} into Applications.",
+        .Failed => a.news.why.clone(),
+        .Unavailable => "Updates work once Keymonk is in your Applications folder.",
     }
 }
 

@@ -369,7 +369,10 @@ pub fn Action.fingerprint(a: Action) -> str {
         b.push_byte(':')
         b.push_str(part)
     }
-    let sum = std.crypto.sha256(b.view_of())
+    hex(std.crypto.sha256(b.view_of()))
+}
+
+pub fn hex(sum: [u8]) -> str {
     let out = std.bytes.Bytes.with_capacity(64)
     for x in sum {
         out.push_byte("0123456789abcdef".byte((x >> 4u8).to_u64()))

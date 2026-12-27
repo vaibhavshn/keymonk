@@ -14,7 +14,7 @@ blood build keymonk.main -o build/keymonk
 rm -rf build/Keymonk.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp build/keymonk "$app/Contents/MacOS/keymonk"
-cp assets/Keymonk.icns assets/KeymonkMenu.png assets/KeymonkMenu@2x.png assets/LUCIDE-LICENSE.txt "$app/Contents/Resources/"
+cp assets/Keymonk.icns assets/KeymonkMenu.png assets/KeymonkMenu@2x.png assets/KeymonkMenuDot.png assets/KeymonkMenuDot@2x.png assets/LUCIDE-LICENSE.txt "$app/Contents/Resources/"
 cp assets/Info.plist "$app/Contents/Info.plist"
 
 # "-" signs it for this Mac only. macOS then treats every rebuild as a new app and may ask for

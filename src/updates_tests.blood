@@ -1,0 +1,211 @@
+namespace keymonk.updates
+
+const SHA: str = "4b4ce3c05c8e6e7afe7b4bdacf8fa958f66fd1f0b697d2b60f236841ab323275"
+
+priv fn answer(tag: str, base: str, sha: str, more: str) -> str {
+    let name = "Keymonk-${if tag.starts_with("v") { tag[1..tag.len()].clone() } else { tag.clone() }}-arm64.zip"
+    "{\"tag_name\": \"$tag\", $more \"assets\": [{\"name\": \"notes.txt\", \"browser_download_url\": \"https://example.com/x\"}, {\"name\": \"$name\", \"size\": 5, \"digest\": \"sha256:$sha\", \"browser_download_url\": \"$base$tag/$name\"}]}"
+}
+
+test "versions compare by number, not by letter" {
+    assert newer("0.10.0", "0.9.9") && newer("1.0.0", "0.99.99") && newer("0.4.1", "0.4.0")
+    assert !newer("0.4.0", "0.4.0") && !newer("0.3.9", "0.4.0")
+    for bad in ["", "1", "1.2", "1.2.3.4", "1.2.x", "v1.2.3", "1..3", "1.2.3-beta", "99999999.0.0"] { assert !newer(bad, "0.0.1") }
+}
+
+test "a release is only taken from Keymonk's own downloads, with a checksum" {
+    let good = read_release(answer("v0.4.1", DOWNLOADS, SHA, ""), DOWNLOADS)
+    let ok = false
+    if good is .Some(r) { ok = r.version == "0.4.1" && r.sha == SHA && r.url == "${DOWNLOADS}v0.4.1/Keymonk-0.4.1-arm64.zip" }
+    assert ok
+    assert read_release(answer("v0.4.1", "https://example.com/", SHA, ""), DOWNLOADS).is_none()
+    assert read_release(answer("v0.4.1", DOWNLOADS, "abc", ""), DOWNLOADS).is_none()
+    assert read_release(answer("v0.4.1", DOWNLOADS, SHA, "\"draft\": true,"), DOWNLOADS).is_none()
+    assert read_release(answer("v0.4.1", DOWNLOADS, SHA, "\"prerelease\": true,"), DOWNLOADS).is_none()
+    assert read_release(answer("v0.4/../1", DOWNLOADS, SHA, ""), DOWNLOADS).is_none()
+    for bad in ["", "null", "[]", "{", "{\"message\": \"Not Found\"}", "{\"tag_name\": 4}", "{\"tag_name\": \"v0.4.1\", \"assets\": {}}"] { assert read_release(bad, DOWNLOADS).is_none() }
+}
+
+test "Keymonk only updates where it can" {
+    for app in ["", "/tmp/keymonk", "/private/var/folders/x/AppTranslocation/1/d/Keymonk.app", "/Volumes/Keymonk/Keymonk.app"] { assert !can_update(app) }
+    assert can_update("/Applications/Keymonk.app")
+}
+
+// ---- a whole update, from a folder instead of GitHub ----
+
+priv fn sh(cmd: str) -> bool needs { std.sys.Process, std.sys.Clock } {
+    let jobs: Vec<keymonk.Job> = []
+    let _ = keymonk.start(mut jobs, keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", cmd.clone()], folder: "", label: "sh", controls: "" }, false)
+    let rx = std.bytes.Bytes.new()
+    let ok = true
+    for _ in 0..500u64 {
+        for s in keymonk.collect(mut jobs, mut rx) { dbg(s.clone()); ok = false }
+        if jobs.is_empty() { break }
+        std.sys.Clock.sleep(std.time.millis(20i64))
+    }
+    keymonk.let_go(move jobs)
+    ok
+}
+
+/// Lets the steps run to their end.
+priv fn finish(mut u: Updater, mut n: News) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let rx = std.bytes.Bytes.new()
+    for _ in 0..1000u64 {
+        let _ = u.tick(mut n, 1, false, "0.4.0", mut rx)
+        if !u.busy() { return }
+        std.sys.Clock.sleep(std.time.millis(20i64))
+    }
+}
+
+/// A small app in `place` that claims to be this version of Keymonk.
+priv fn make_app(place: str, version: str, id: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let _ = try std.sys.Fs.make_dir_all("$place/Keymonk.app/Contents/MacOS")
+    let plist = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n<key>CFBundleIdentifier</key><string>$id</string>\n<key>CFBundleExecutable</key><string>keymonk</string>\n<key>CFBundleShortVersionString</key><string>$version</string>\n</dict></plist>\n"
+    let _ = try std.sys.Fs.write("$place/Keymonk.app/Contents/Info.plist", std.bytes.of_str(plist))
+    sh("cp /bin/echo '$place/Keymonk.app/Contents/MacOS/keymonk'")
+}
+
+/// Puts a release in `root/feed`, packed the way the release workflow does it.
+priv fn publish(root: str, version: str, id: str, spoil: str) -> Source needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let made = "$root/made-$version"
+    let there = "$root/feed/v$version"
+    let _ = try std.sys.Fs.make_dir_all(there)
+    assert make_app(made, version, id)
+    let zip = "$there/Keymonk-$version-arm64.zip"
+    if std.os.target() is .MacOs {
+        assert sh("codesign --force --sign - '$made/Keymonk.app' 2>/dev/null; $spoil cd '$made' && ditto -c -k --keepParent Keymonk.app '$zip'")
+    } else { let _ = try std.sys.Fs.write(zip, std.bytes.of_str("not really a zip")) }
+    let sum = keymonk.actions.hex(std.crypto.sha256(std.sys.Fs.read(zip) ?? []))
+    let _ = try std.sys.Fs.write("$root/feed/latest", std.bytes.of_str(answer("v$version", "file://$root/feed/", sum, "")))
+    Source { feed: "file://$root/feed/latest", downloads: "file://$root/feed/", protocol: "=file" }
+}
+
+priv fn fresh_root(name: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let root = "/tmp/keymonk-test-$name-${std.sys.Process.pid()}"
+    let _ = try std.sys.Fs.remove_tree(root)
+    let _ = try std.sys.Fs.make_dir_all("$root/Applications")
+    root
+}
+
+test "an update downloads, waits, and swaps the app when asked" {
+    provide { std.sys.Host } {
+        let root = fresh_root("update")
+        let app = "$root/Applications/Keymonk.app"
+        assert make_app("$root/Applications", "0.4.0", APP_ID)
+        let u = updater(publish(root, "0.4.1", APP_ID, ""), app, "$root/cache")
+        let n = News {}
+        u.look(mut n, 1, true)
+        assert n.stage == Stage.Looking
+        finish(mut u, mut n)
+        if std.os.target() is .MacOs {
+            if n.stage != Stage.Ready { dbg(n.why.clone()) }
+            assert n.stage == Stage.Ready && n.version == "0.4.1"
+            // Nothing has changed yet, and looking again keeps the offer.
+            assert is_ours(app, "0.4.0")
+            u.look(mut n, 2, true)
+            assert n.stage == Stage.Ready
+            assert u.swap(mut n)
+            assert is_ours(app, "0.4.1")
+            assert sh("codesign --verify --deep --strict '$app'")
+            // The next start says so once, and clears up.
+            assert u.settle("0.4.1") && !u.settle("0.4.1")
+            assert !(std.sys.Fs.exists("$root/cache") ?? true)
+        } else {
+            // The unpacking tool is only on a Mac; the download and its checksum are not.
+            assert n.stage == Stage.Failed && n.version.is_empty() && is_ours(app, "0.4.0")
+        }
+        u.close()
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}
+
+test "nothing newer, nothing there, and damaged downloads all leave the app alone" {
+    provide { std.sys.Host } {
+        let root = fresh_root("refuse")
+        let app = "$root/Applications/Keymonk.app"
+        assert make_app("$root/Applications", "0.4.0", APP_ID)
+        let same = updater(publish(root, "0.4.0", APP_ID, ""), app, "$root/cache")
+        let n = News {}
+        same.look(mut n, 1, true)
+        finish(mut same, mut n)
+        assert n.stage == Stage.Newest
+        same.close()
+
+        let gone = updater(Source { feed: "file://$root/feed/none", downloads: "file://$root/feed/", protocol: "=file" }, app, "$root/cache")
+        gone.look(mut n, 1, true)
+        finish(mut gone, mut n)
+        assert n.stage == Stage.Failed && n.why.contains("GitHub")
+        // The daily look keeps the same failure to itself.
+        gone.look(mut n, 1, false)
+        finish(mut gone, mut n)
+        assert n.stage == Stage.Idle && n.why.is_empty()
+        gone.close()
+
+        let from = publish(root, "0.4.2", APP_ID, "")
+        let _ = try std.sys.Fs.write("$root/feed/v0.4.2/Keymonk-0.4.2-arm64.zip", std.bytes.of_str("something else"))
+        let bad = updater(move from, app, "$root/cache")
+        bad.look(mut n, 1, true)
+        finish(mut bad, mut n)
+        assert n.stage == Stage.Failed && n.why.contains("damaged")
+        assert !bad.swap(mut n) && is_ours(app, "0.4.0")
+        assert !(std.sys.Fs.exists("$root/cache") ?? true)
+        bad.close()
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}
+
+test "a copy that isn't Keymonk, or was changed after signing, is refused" {
+    provide { std.sys.Host } {
+        if !(std.os.target() is .MacOs) { return }
+        let root = fresh_root("fake")
+        let app = "$root/Applications/Keymonk.app"
+        assert make_app("$root/Applications", "0.4.0", APP_ID)
+        let n = News {}
+        let other = updater(publish(root, "0.4.3", "com.example.other", ""), app, "$root/cache")
+        other.look(mut n, 1, true)
+        finish(mut other, mut n)
+        assert n.stage == Stage.Failed && n.why.contains("wasn't a Keymonk app")
+        other.close()
+        let changed = updater(publish(root, "0.4.4", APP_ID, "cp /bin/ls '$root/made-0.4.4/Keymonk.app/Contents/MacOS/keymonk';"), app, "$root/cache")
+        changed.look(mut n, 1, true)
+        finish(mut changed, mut n)
+        if n.stage != Stage.Failed { dbg(n.version.clone()) }
+        assert n.stage == Stage.Failed
+        assert is_ours(app, "0.4.0")
+        changed.close()
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}
+
+test "when the app can't be moved, the old one stays and the new one is offered by hand" {
+    provide { std.sys.Host } {
+        let root = fresh_root("stuck")
+        let app = "$root/Applications/Keymonk.app"
+        assert make_app("$root/cache/new", "0.4.5", APP_ID)
+        // No app where Keymonk thinks it is, so taking its place fails.
+        let u = updater(github(), app, "$root/cache")
+        let n = News { stage: .Ready, version: "0.4.5" }
+        assert !u.swap(mut n)
+        assert n.stage == Stage.ByHand && is_ours(u.fresh(), "0.4.5")
+        u.close()
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}
+
+test "the daily look waits its turn and stops when switched off" {
+    provide { std.sys.Host } {
+        let root = fresh_root("daily")
+        let u = updater(Source { feed: "file://$root/none", downloads: "file://$root/", protocol: "=file" }, "$root/Applications/Keymonk.app", "$root/cache")
+        let n = News {}
+        let rx = std.bytes.Bytes.new()
+        assert !u.tick(mut n, 5, false, "0.4.0", mut rx) && !u.tick(mut n, 5, true, "0.4.0", mut rx)
+        assert !u.tick(mut n, 9_000_000_000u64, true, "0.4.0", mut rx)
+        assert u.tick(mut n, 11_000_000_000u64, true, "0.4.0", mut rx) && u.busy()
+        finish(mut u, mut n)
+        assert !u.tick(mut n, 12_000_000_000u64, true, "0.4.0", mut rx)
+        assert u.tick(mut n, 12_000_000_000u64 + DAY, true, "0.4.0", mut rx)
+        finish(mut u, mut n)
+        u.close()
+        let _ = try std.sys.Fs.remove_tree(root)
+    }
+}

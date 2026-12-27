@@ -2,7 +2,7 @@
 /// that does is added to `todo`, and the main loop carries it out.
 namespace keymonk
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 
 @derive(Copy, Eq)
 pub enum Page { List, Leader, Review, Ideas, Permissions, Settings, Edit }
@@ -45,6 +45,8 @@ pub enum Do {
     ReadProfiles
     Blur
     Focus { id: str }
+    LookForUpdate
+    InstallUpdate
     Quit
 }
 
@@ -86,6 +88,10 @@ pub enum Msg {
     ShowFile
     OpenPane { pane: Pane }
     AskPress
+    Updates
+    LookForUpdate
+    InstallUpdate
+    UpdateLater
     ShowSheet
     CloseToast
     Sheet { uid: u32 }
@@ -102,6 +108,7 @@ pub struct Sheet {
 
 pub struct App {
     pub set: keymonk.store.Settings
+    pub news: keymonk.updates.News = keymonk.updates.News {}
     pub items: Vec<keymonk.store.Shortcut> = []
     pub next_uid: u32 = 100u32
     pub allowed: Vec<str> = []
@@ -417,6 +424,10 @@ pub fn update(mut a: App, msg: Msg) {
         .ShowFile => a.todo.push(Do.ShowFile),
         .OpenPane { pane } => a.todo.push(Do.Pane { pane }),
         .AskPress => a.todo.push(Do.AskPress),
+        .Updates => { a.set.updates = !a.set.updates; save(mut a) }
+        .LookForUpdate => a.todo.push(Do.LookForUpdate),
+        .InstallUpdate => a.todo.push(Do.InstallUpdate),
+        .UpdateLater => a.news.later = true,
         .ShowSheet => a.todo.push(Do.ShowSheet),
         .CloseToast => a.toast = "",
         .Sheet { uid } => run_from_sheet(mut a, uid),

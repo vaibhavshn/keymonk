@@ -66,6 +66,7 @@ priv fn sidebar(a: App, t: Theme, mut v: ui.View<Msg>) {
             side_item(a, t, mut v, "perm", "lock", "Permissions", .Permissions, 0, false)
             side_item(a, t, mut v, "set", "settings", "Settings", .Settings, 0, false)
             v.spacer("fill", .Fill, .Fill)
+            if a.news.waiting() && !a.news.later { update_note(a, t, mut v) }
             pause_row(a, t, mut v)
         }
         v.rect("edge", ui.Box { w: px(1.0), h: .Fill, style: edge })
@@ -82,6 +83,22 @@ priv fn side_item(a: App, t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, n
         v.spacer("s", .Fill, px(1.0))
         if count > 0 { tx(mut v, "n", "$count", c(if loud { t.warn } else { t.faint }), 11.0, ui.FACE_MEDIUM) }
     }
+}
+
+/// The one place Keymonk brings up an update by itself.
+priv fn update_note(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(if t.dark { c(t.raised) } else { c(t.main) }), radius: 8.0, border_w: 1.0, border: .Some(c(t.border)) })
+    let w = SIDE_W - 21.0
+    v.col("update", ui.Box { w: .Fill, gap: 8.0, style: st, pad: ui.Insets { left: 10.0, right: 6.0, top: 6.0, bottom: 10.0 } }) { mut v =>
+        v.row("h", ui.Box { w: .Fill, h: px(24.0), align: .Center }) { mut v =>
+            txf(mut v, "t", "Version ${a.news.version} is ready", c(t.text), 11.5, ui.FACE_MEDIUM, w - 46.0)
+            v.spacer("s", .Fill, px(1.0))
+            icon_button(t, mut v, "x", "Later", "x", Msg.UpdateLater)
+        }
+        if a.news.stage == keymonk.updates.Stage.Ready { button(t, mut v, "b", "Restart to update", "", Look.Main, Msg.InstallUpdate) }
+        else { button(t, mut v, "b", "Show in Finder", "", Look.Plain, Msg.InstallUpdate) }
+    }
+    v.spacer("ug", .Fill, px(8.0))
 }
 
 priv fn pause_row(a: App, t: Theme, mut v: ui.View<Msg>) {

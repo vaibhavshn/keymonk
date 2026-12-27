@@ -38,6 +38,7 @@ $url
   desc "Keyboard shortcuts for opening apps and doing things"
   homepage "https://github.com/$repo"
 
+  auto_updates true
   depends_on macos: :sequoia
   depends_on arch: :arm64
 

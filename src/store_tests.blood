@@ -9,13 +9,13 @@ priv fn sample() -> Vec<Shortcut> {
 }
 
 test "what's written reads back the same" {
-    let set = Settings { leader: keymonk.keys.parse("alt+space"), pause: keymonk.keys.parse("ctrl+alt+p"), look: .Dark }
+    let set = Settings { leader: keymonk.keys.parse("alt+space"), pause: keymonk.keys.parse("ctrl+alt+p"), look: .Dark, updates: false }
     let items = sample()
     match parse(write(set, items)) {
         .Broken { why } => { dbg(why); assert false }
         .Ok { file } => {
             assert file.problems.is_empty()
-            assert file.settings.leader == set.leader && file.settings.pause == set.pause && file.settings.look == Look.Dark
+            assert file.settings.leader == set.leader && file.settings.pause == set.pause && file.settings.look == Look.Dark && !file.settings.updates
             assert file.items.len() == 3
             for i in 0..3u64 {
                 assert file.items[i].name.trim() == items[i].name.trim()
@@ -29,7 +29,7 @@ test "what's written reads back the same" {
 
 test "an empty file is a fresh start, and broken text is refused" {
     let ok = false
-    if parse("") is .Ok { file } { ok = file.items.is_empty() && file.settings.leader == .Some(default_leader()) }
+    if parse("") is .Ok { file } { ok = file.items.is_empty() && file.settings.leader == .Some(default_leader()) && file.settings.updates }
     assert ok
     assert parse("[[shortcut]\nname = ") is .Broken { .. }
 }

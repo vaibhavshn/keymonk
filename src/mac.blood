@@ -137,6 +137,7 @@ pub extern service Objc {
     @target(os = "macos") @objc_class("NSMenuItem") fn menu_item_class() -> Obj
     @target(os = "macos") @objc("separatorItem") fn separator(cls: Obj) -> Option<Obj>
     @target(os = "macos") @objc("setTarget:") fn set_target(item: Obj, target: Obj)
+    @target(os = "macos") @objc("setHidden:") fn set_hidden(item: Obj, on: bool)
     @target(os = "macos") @objc("setTag:") fn set_tag(item: Obj, tag: i64)
     @target(os = "macos") @objc("setTitle:") fn set_title(item: Obj, title: Obj)
     @target(os = "macos") @objc("tag") fn tag_of(item: Obj) -> i64
@@ -256,10 +257,11 @@ pub const TAG_OPEN: i64 = 1i64
 pub const TAG_SHEET: i64 = 2i64
 pub const TAG_PAUSE: i64 = 3i64
 pub const TAG_QUIT: i64 = 4i64
+pub const TAG_UPDATE: i64 = 5i64
 
 /// The menu bar item's parts that change later. `button` is 0 when there is none.
 @derive(Copy)
-pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub pause: Option<Obj> = .None }
+pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub pause: Option<Obj> = .None, pub update: Option<Obj> = .None }
 
 priv fn cstr_ok(s: str) -> bool { !s.contains("\0") }
 
@@ -333,8 +335,9 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         }
         let .Some(menu) = Objc.make(Objc.menu_class()) else { return Bar {} }
         let pause: Option<Obj> = .None
+        let update: Option<Obj> = .None
         let .Some(none) = ns("") else { return Bar {} }
-        for (title, tag) in [("Open Keymonk", TAG_OPEN), ("Search Shortcuts", TAG_SHEET), ("Pause Shortcuts", TAG_PAUSE), ("", 0i64), ("Quit Keymonk", TAG_QUIT)] {
+        for (title, tag) in [("Restart to Update", TAG_UPDATE), ("Open Keymonk", TAG_OPEN), ("Search Shortcuts", TAG_SHEET), ("Pause Shortcuts", TAG_PAUSE), ("", 0i64), ("Quit Keymonk", TAG_QUIT)] {
             if tag == 0i64 {
                 if Objc.separator(Objc.menu_item_class()) is .Some(line) { Objc.add_ready(menu, line) }
                 continue
@@ -344,6 +347,7 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
                 Objc.set_target(row, helper)
                 Objc.set_tag(row, tag)
                 if tag == TAG_PAUSE { pause = Objc.retain(row) }
+                if tag == TAG_UPDATE { update = Objc.retain(row); Objc.set_hidden(row, true) }
             }
         }
         // The item and its menu are kept for good, so their plain addresses stay valid.
@@ -353,7 +357,7 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         Objc.set_action(button, pick)
         // Left and right button, on release.
         let _ = Objc.send_action_on(button, 0x14u64)
-        return Bar { item: .Some(item), button: .Some(button), pause }
+        return Bar { item: .Some(item), button: .Some(button), pause, update }
     }
     let _ = Callbacks.on_menu().is_null() || Callbacks.on_note().is_null()
     Bar {}
@@ -362,6 +366,22 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
 /// Shows or hides the icon. Shortcuts work either way.
 pub fn show_icon(b: Bar, on: bool) needs { Objc } {
     if std.os.target() is .MacOs { if b.item is .Some(i) { Objc.set_item_visible(i, on) } }
+}
+
+/// Offers a downloaded update: a line at the top of the menu, and a dot on the icon.
+pub fn show_update(b: Bar, words: str) needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        if b.update is .Some(row) {
+            if ns(words) is .Some(t) { Objc.set_title(row, t) }
+            Objc.set_hidden(row, words.is_empty())
+        }
+        let .Some(o) = b.button else { return }
+        let .Some(name) = ns(if words.is_empty() { "KeymonkMenu" } else { "KeymonkMenuDot" }) else { return }
+        // Outside the app bundle there is no such picture, and the plain symbol stays.
+        if Objc.named_image(Objc.image_class(), name) is .Some(img) { Objc.set_template(img, true); Objc.set_image(o, img) }
+    }
 }
 
 pub fn show_paused(b: Bar, paused: bool) needs { Objc } {
@@ -466,15 +486,19 @@ pub fn id_at(path: str) -> str needs { Objc } {
 }
 
 /// Whether Keymonk runs as Keymonk.app, which starting at login and permissions need.
-pub fn in_bundle() -> bool needs { Objc } {
+pub fn in_bundle() -> bool needs { Objc } { !bundle().is_empty() }
+
+/// Where Keymonk.app is, or "" when Keymonk runs as a plain program.
+pub fn bundle() -> str needs { Objc } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()
         defer Objc.pool_pop(pool)
-        let .Some(b) = Objc.main_bundle(Objc.bundle_class()) else { return false }
-        let .Some(p) = Objc.bundle_path(b) else { return false }
-        return (Objc.utf8(p) ?? "").ends_with(".app")
+        let .Some(b) = Objc.main_bundle(Objc.bundle_class()) else { return "" }
+        let .Some(p) = Objc.bundle_path(b) else { return "" }
+        let path = Objc.utf8(p) ?? ""
+        return if path.ends_with(".app") { path } else { "" }
     }
-    false
+    ""
 }
 
 pub fn is_dark() -> bool needs { Objc } {
