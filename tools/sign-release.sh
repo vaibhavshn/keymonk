@@ -2,7 +2,7 @@
 # Signs a release, so that Keymonk's own updates accept it. Run it on your own Mac, never on GitHub.
 #
 #   tools/sign-release.sh --new-key    once: makes the key and puts its public half into the app
-#   tools/sign-release.sh 0.8.0        after each release: signs it and adds the signature to it
+#   tools/sign-release.sh 1.2.3        after each release: signs it and adds the signature to it
 #
 # The key is an ordinary SSH key in ~/.ssh/keymonk-release, or wherever KEYMONK_RELEASE_KEY says. Give it a
 # passphrase and keep a backup. Without it, people have to get the next version from Homebrew.

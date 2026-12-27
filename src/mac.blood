@@ -265,7 +265,6 @@ pub extern service Objc {
     @target(os = "macos") @objc("registerAndReturnError:") fn login_on(item: Obj, err: u64) -> bool
     @target(os = "macos") @objc("unregisterAndReturnError:") fn login_off(item: Obj, err: u64) -> bool
     @target(os = "macos") @objc("status") fn login_status(item: Obj) -> i64
-    @target(os = "macos") @objc("openSystemSettingsLoginItems") fn login_settings(cls: Obj)
 }
 
 /// The addresses of the four functions macOS calls back.
@@ -350,11 +349,9 @@ pub const TAG_RUNNING: i64 = 1000i64
 /// Something running, as the menu shows it. `open` is the line that opens it, or "".
 pub struct Entry { pub id: u32, pub title: str, pub open: str }
 
-/// The menu bar item's parts that change later. `button` is 0 when there is none.
+/// The menu bar item's parts that change later.
 @derive(Copy)
 pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub check: Option<Obj> = .None, pub menu: Option<Obj> = .None, pub helper: Option<Obj> = .None, pub update: Option<Obj> = .None }
-
-priv fn cstr_ok(s: str) -> bool { !s.contains("\0") }
 
 /// An autoreleased NSString, or None for text that can't be one.
 priv fn ns(s: str) -> Option<Obj> needs { Objc } {
@@ -480,7 +477,7 @@ pub fn listen(host: u64) -> bool needs { Carbon, Callbacks } {
     false
 }
 
-/// Builds the menu bar item and listens for light and dark changes.
+/// Builds the menu bar item, and listens for light and dark changes and for another app coming to the front.
 pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()

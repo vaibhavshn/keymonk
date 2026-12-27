@@ -53,6 +53,8 @@ $url
   zap trash: [
     "~/.config/keymonk",
     "~/Library/Application Support/Keymonk",
+    "~/Library/Caches/app.keymonk.Keymonk.running",
+    "~/Library/Caches/app.keymonk.Keymonk.update",
   ]
 end
 EOF

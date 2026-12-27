@@ -20,7 +20,7 @@ Package {
             // Keymonk's own callbacks.
             "keymonk_on_key", "keymonk_on_menu", "keymonk_on_note", "keymonk_on_front", "keymonk_live_cb",
             // Classes and selectors.
-            "NSWorkspace", "sharedWorkspace", "notificationCenter", "frontmostApplication", "bundleIdentifier", "hide", "isHidden",
+            "NSWorkspace", "sharedWorkspace", "notificationCenter", "frontmostApplication", "bundleIdentifier", "hide",
             "terminate", "NSRunningApplication", "runningApplicationsWithBundleIdentifier:", "count", "objectAtIndex:",
             "NSBundle", "bundleWithPath:", "mainBundle", "bundlePath",
             "NSString", "stringWithUTF8String:", "UTF8String",
@@ -32,7 +32,7 @@ Package {
             "setTarget:", "setHidden:", "setTag:", "tag", "setTitle:",
             "NSObject", "NSDistributedNotificationCenter", "defaultCenter", "addObserver:selector:name:object:",
             "SMAppService", "mainAppService", "registerAndReturnError:", "unregisterAndReturnError:", "status",
-            "openSystemSettingsLoginItems", "mainMenu", "numberOfItems", "itemAtIndex:", "submenu", "keyEquivalent", "setKeyEquivalent:",
+            "mainMenu", "numberOfItems", "itemAtIndex:", "submenu", "keyEquivalent", "setKeyEquivalent:",
             "URLForApplicationWithBundleIdentifier:", "path", "objectForKey:", "integerValue",
             // The glass behind the sidebar.
             "windows", "title", "contentView", "subviews", "lastObject", "bounds", "setFrame:", "setAutoresizingMask:",
@@ -51,7 +51,7 @@ Package {
             "AXUIElementCopyAttributeValue", "AXUIElementSetAttributeValue", "AXValueCreate", "AXValueGetValue", "CFEqual",
             "processIdentifier", "mainWindow", "setFrame:display:", "NSScreen", "screens", "visibleFrame",
             "NSNumber", "numberWithBool:", "NSDictionary", "dictionaryWithObject:forKey:",
-            // Clicks on the menu bar icon, its menu, and coming to the front.
+            // Modifiers held now, and bringing the window to the front.
             "NSEvent", "NSProcessInfo", "processInfo",
             "frame", "isMiniaturized", "deminiaturize:",
             "orderFrontRegardless", "makeKeyWindow", "activate", "setHasShadow:",

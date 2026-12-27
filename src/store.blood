@@ -335,8 +335,8 @@ pub const HEADER: str = """
 # Keymonk writes the file again when you change something in its window, and that drops
 # comments you add here.
 #
-# New commands, Apple Shortcuts, key presses and file opens stay off until you allow them
-# in Keymonk, even if "on" is true.
+# Commands, scripts and anything else that could do harm stay off until you allow them in
+# Keymonk, even if "on" is true.
 
 """
 

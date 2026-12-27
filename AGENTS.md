@@ -1,9 +1,8 @@
 # Keymonk
 
-Keymonk is a macOS app for your own keyboard shortcuts: open or hide apps, open browser profiles, switch system
-settings, run commands. It lives in the menu bar, needs macOS 15 or newer on Apple silicon, and is MIT licensed.
-It's written in [Blood](https://blood-lang.org) 0.0.23 with Blood's own UI library. There is no Swift and no web
-view.
+Keymonk is a macOS app for your own keyboard shortcuts. It lives in the menu bar and needs macOS 15 or newer on
+Apple silicon. It's written in [Blood](https://blood-lang.org) 0.0.23 with Blood's own UI library, with no Swift and
+no web view.
 
 ## Read these first
 
@@ -13,15 +12,13 @@ view.
   way they do, and the known limits
 - [docs/shortcuts-file.md](docs/shortcuts-file.md): every key and value in `shortcuts.toml`
 - [.github/SECURITY.md](.github/SECURITY.md): reporting a security problem
-- [docs/plans/](docs/plans/): plans for groups, window control and a `keymonk` command. Each says at the top whether
-  it's built or approved. Don't build one that isn't.
 
 ## Layout
 
 - `src/`: the app. `*_tests.blood` files sit next to what they test.
 - `assets/`: icons and `Info.plist`
 - `tools/`: scripts to build the app, draw the icons and make releases
-- `docs/`: the documents above, and the README's pictures
+- `docs/`: the two guides above, and the README's pictures
 - `site/`: the website, plain HTML, CSS and JavaScript, served by Cloudflare Workers
 - `.github/workflows/`: `check.yml` tests pull requests, `release.yml` makes releases
 

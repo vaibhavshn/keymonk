@@ -17,7 +17,7 @@ appearance = "system"   # or "light", "dark"
 menu_bar = true
 updates = true
 windows = true          # the keys that move windows; off unless you say so
-terminal = "Ghostty"     # where running commands open; leave it out for Terminal
+terminal = "Ghostty"    # where running commands open; leave it out for Terminal
 
 [[shortcut]]
 keys = "ctrl+alt+w"
@@ -56,6 +56,7 @@ after_leader = "w h"
 | `only_in` | The apps it works in. Leave it out for every app. |
 | `except_in` | The apps it leaves alone, for one that works everywhere else |
 | `on` | `false` turns it off |
+| `key_label` | What the last key says on a keyboard that isn't a US one. Keymonk writes it when you record the keys. |
 
 ## What `do` can be
 
@@ -65,6 +66,8 @@ after_leader = "w h"
 | Files and links | `open-file`, `open-link` |
 | Mac controls | `dark-mode`, `keep-awake`, `sleep-display`, `lock-screen`, `do-not-disturb`, `screen-saver`, `mute`, `volume-up`, `volume-down`, `mission-control`, `screenshot` |
 | Commands and text | `run-command`, `run-script`, `run-shortcut`, `copy-text`, `paste-text`, `press-keys`, `chain` |
+
+`do-not-disturb` runs the Apple Shortcut named in `value`, because macOS lets no other app switch it.
 
 ## Groups
 
@@ -126,10 +129,6 @@ changes one: `place`, then `keys`, `after_leader` or both. `keys = "none"` leave
 | `restore` | `ctrl+alt+delete` |
 | `next-display` | `ctrl+alt+cmd+right` |
 
-## More about some actions
-
-`do-not-disturb` runs the Apple Shortcut named in `value`, because macOS lets no other app switch it.
-
 ## Several steps
 
 A `chain` has a `[[shortcut.step]]` for each thing it does, in order. A step takes the same keys as a shortcut,
@@ -157,6 +156,6 @@ Each step waits until the one before it is done. With `wait = false` on a `run-c
 
 ## What needs your OK
 
-Commands, scripts, Apple Shortcuts, pasted text, key presses, files and links that don't start with `http` stay off until you
-allow them in Keymonk, even with `on = true`. Changing one letter asks again, and so does a change inside a script. What you've allowed is kept
-apart from this file, so sharing the file never shares your approval.
+Commands, scripts, Apple Shortcuts, pasted text, key presses, files and links that don't start with `http` stay
+off until you allow them in Keymonk, even with `on = true`. Changing one letter asks again, and so does a change
+inside a script. What you've allowed is kept apart from this file, so sharing the file never shares your approval.

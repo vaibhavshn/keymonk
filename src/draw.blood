@@ -330,7 +330,7 @@ priv fn problem_card(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
         let st = v.style(ui.Style { bg: .Some(c(t.side)), radius: 9.0, border_w: 1.0, border: .Some(c(t.edge)) })
         v.col("b", ui.Box { w: .Fill, gap: 6.0, style: st, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
             let n = a.problems.len()
-            note(t, mut v, "h", "triangle-alert", if n == 1 { "One line in the shortcuts file couldn't be used. The rest work." } else { "$n lines in the shortcuts file couldn't be used. The rest work." }, t.warn, w - 48.0)
+            note(mut v, "h", "triangle-alert", if n == 1 { "One line in the shortcuts file couldn't be used. The rest work." } else { "$n lines in the shortcuts file couldn't be used. The rest work." }, t.warn, w - 48.0)
             for i in 0..std.num.min(n, 4u64) { v.row_ix(i, ui.Box { w: .Fill, pad: ui.Insets { left: 21.0 } }) { mut v => para_max(mut v, "p", a.problems[i], c(t.dim), 11.0, ui.FACE_REGULAR, w - 70.0, 3) } }
             v.row("f", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0, top: 2.0 } }) { mut v => button(t, mut v, "o", "Show the file", "", Look.Plain, Msg.ShowFile) }
         }
@@ -449,7 +449,7 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                         }
                     }
                 }
-                if a.script_changed(s.action) { note(t, mut v, "changed", "info", "You allowed this before, but the script has changed since, or Keymonk hadn't looked inside it yet.", t.dim, w - 28.0) }
+                if a.script_changed(s.action) { note(mut v, "changed", "info", "You allowed this before, but the script has changed since, or Keymonk hadn't looked inside it yet.", t.dim, w - 28.0) }
                 v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                     button(t, mut v, "ok", "Allow and turn on", "shield-check", Look.Main, Msg.Allow { uid: s.uid })
                     button(t, mut v, "no", "Delete", "trash-2", Look.Plain, Msg.Remove { uid: s.uid })

@@ -5,6 +5,11 @@
 Keymonk registers each shortcut with macOS through `RegisterEventHotKey`. macOS then calls it for those
 keys and no others, so it needs no permission and never sees other typing.
 
+## The menu bar icon
+
+A click with either button opens its menu. Settings there opens the window, and so does opening Keymonk again, which
+is the way in while the icon is hidden.
+
 ## The leader panel
 
 The leader is one shortcut like any other. It opens a panel that takes the keyboard without bringing Keymonk to the
@@ -90,7 +95,7 @@ ending: `osascript` for AppleScript, `python3`, `node`, `ruby`, `bash`, and `zsh
 
 ## Updates
 
-Ten seconds after it starts, and then once a day, Keymonk asks GitHub for the newest release. A newer one
+Ten seconds after it starts, and then once a day, Keymonk looks for a newer version. If there is one, it
 is downloaded to `~/Library/Caches/app.keymonk.Keymonk.update`, and it's only offered when:
 
 - the release is signed with Keymonk's release key, for exactly that version and download. The key isn't on
@@ -99,24 +104,20 @@ is downloaded to `~/Library/Caches/app.keymonk.Keymonk.update`, and it's only of
 - it unpacks to Keymonk, in the version the release promised
 - `codesign` finds nothing changed since it was signed
 
-Choosing to restart moves the old app aside, puts the new one in its place and opens it. If macOS doesn't
-allow that, the old one goes back and Keymonk shows the new copy in the Finder.
+Restarting moves the old app aside, puts the new one in its place and opens it. If macOS doesn't allow that,
+the old one goes back and Keymonk shows the new copy in the Finder. A release that isn't signed is only
+mentioned, with the Homebrew command that gets it.
 
-A release that isn't signed is only mentioned, with the Homebrew command that gets it.
-
-The Homebrew cask is marked `auto_updates`, so `brew upgrade` leaves updating to Keymonk.
+The Homebrew cask is marked `auto_updates`, so a plain `brew upgrade` leaves updating to Keymonk.
 
 macOS sees each version as a new app until releases are signed with an Apple Developer ID, so it may ask
 for permissions again after an update.
 
 ## The glass sidebar
 
-On macOS 26 and later a real macOS sidebar, with nothing in it, sits behind Keymonk's own rows. macOS draws
-its Liquid Glass, so it looks as sidebars do on that version: from macOS 27 it fills the sidebar to the
-window's edges, and on macOS 26 it floats a little inside them. Nothing else in the window is glass. Reduce
-Transparency and Increase Contrast apply to it as they do anywhere else.
-
-macOS 15 has no Liquid Glass, so the sidebar there is a plain colour.
+On macOS 26 and later an empty macOS sidebar sits behind Keymonk's own rows, and macOS draws its Liquid
+Glass. So it looks as sidebars do on that version, and follows Reduce Transparency and Increase Contrast. On
+macOS 15 the sidebar is a plain colour.
 
 ## Files Keymonk didn't write
 

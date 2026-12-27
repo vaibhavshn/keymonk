@@ -129,25 +129,16 @@ priv fn icon_w(mut v: ui.View<Msg>, key: str, kind: str, size: f32, ink: ui.Colo
 }
 
 @derive(Copy, Eq)
-priv enum Look { Main, Plain, Danger, Quiet }
+priv enum Look { Main, Plain }
 
 /// The one push button: 24 points tall, radius 6, 12-point medium text.
 priv fn button(t: Theme, mut v: ui.View<Msg>, key: str, words: str, glyph: str, look: Look, msg: Msg) {
     let (bg, ink, edge) = match look {
         .Main => (c(t.accent), c(t.on_accent), ui.Color.clear()),
         .Plain => (c(t.raised), c(t.text), c(t.edge)),
-        .Danger => (c(t.bad), c(if t.dark { 0x2A0C08u32 } else { 0xFFFFFFu32 }), ui.Color.clear()),
-        .Quiet => (ui.Color.clear(), c(t.dim), ui.Color.clear()),
     }
-    let over = match look {
-        .Main => mix(t.accent, 0x000000u32, 0.10),
-        .Danger => mix(t.bad, 0x000000u32, 0.08),
-        .Plain => mix(t.raised, t.text, 0.05),
-        .Quiet => ov(t, 0.06),
-    }
-    let down = match look {
-        .Main => mix(t.accent, 0x000000u32, 0.20), .Danger => mix(t.bad, 0x000000u32, 0.16), .Plain => mix(t.raised, t.text, 0.10), .Quiet => ov(t, 0.10),
-    }
+    let over = match look { .Main => mix(t.accent, 0x000000u32, 0.10), .Plain => mix(t.raised, t.text, 0.05) }
+    let down = match look { .Main => mix(t.accent, 0x000000u32, 0.20), .Plain => mix(t.raised, t.text, 0.10) }
     let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(over), pressed_bg: .Some(down), radius: 6.0, border_w: 1.0, border: .Some(edge) })
     v.row(key, ui.Box { w: .Hug, h: px(BUTTON_H), align: .Center, justify: .Center, gap: 5.0, style: st, pad: ui.Insets { left: if glyph.is_empty() { 10.0 } else { 7.0 }, right: 10.0 } }) { mut v =>
         v.on_click(msg.clone())
@@ -168,7 +159,7 @@ priv fn icon_button(t: Theme, mut v: ui.View<Msg>, key: str, label: str, glyph: 
 /// A switch, 18 points tall.
 priv fn toggle(t: Theme, mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) { switch(t, mut v, key, label, on, 18.0, false, msg) }
 
-/// The switch at any height; lists use 16, and mute it while everything is paused.
+/// The switch at any height; lists use 14, and mute it while everything is paused.
 priv fn switch(t: Theme, mut v: ui.View<Msg>, key: str, label: str, on: bool, h: f32, muted: bool, msg: Msg) {
     let w = (h * 1.7).round()
     v.stack(key, ui.Box { w: px(w), h: px(h) }) { mut v =>
@@ -315,8 +306,7 @@ priv fn hairline(t: Theme, mut v: ui.View<Msg>, key: str) {
 }
 
 /// A small line with an icon, for warnings and notes under a control.
-priv fn note(t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, text: str, ink: u32, max: f32) {
-    let _ = t
+priv fn note(mut v: ui.View<Msg>, key: str, glyph: str, text: str, ink: u32, max: f32) {
     v.row(key, ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
         v.row("g", ui.Box { w: px(14.0), h: px(16.0), align: .Center }) { mut v => icon(mut v, "i", glyph, 13.0, c(ink)) }
         para(mut v, "t", text, c(ink), 11.0, ui.FACE_REGULAR, max - 21.0)

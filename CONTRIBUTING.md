@@ -65,6 +65,8 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 | `src/run.blood`, `src/running.blood` | Running shortcuts, and what is still running |
 | `src/main.blood` | The windows and the main loop |
 | `src/kit.blood`, `src/draw.blood`, `src/pages.blood` | The controls, pages and panels |
+| `src/icons.blood`, `src/theme.blood` | The icons and colours |
+| `src/live.blood`, `src/demo.blood` | Drawing during a resize, and made-up states for screenshots and tests |
 | `tools/make-icon.py`, `tools/make-icons.py` | The app icon, and the Lucide icons as strokes |
 
 [How Keymonk works](docs/how-it-works.md) has the reasons behind the main choices.
@@ -89,16 +91,15 @@ the cask in [homebrew-tap](https://github.com/vaibhavshn/homebrew-tap).
 1. On `dev`, raise the version in `package.blood`, `src/model.blood` and `assets/Info.plist`.
    `tools/version.sh` checks that they agree.
 2. Merge `dev` into `main`.
-3. When the release is out, run `tools/sign-release.sh 0.8.0` on your own Mac, with its version.
+3. When the release is out, sign it on your own Mac with `tools/sign-release.sh` and its version.
 
-Keymonk's own updates only take a release signed with the key that's built into the app. Make that key once with
-`tools/sign-release.sh --new-key`, commit the change it makes to `src/updates.blood`, and keep a backup of
-`~/.ssh/keymonk-release` somewhere that isn't GitHub. Until the app has a key, and for any release you don't sign,
-Keymonk only says that a new version is out and how to get it with Homebrew.
+Commit titles become the release notes, so write them for people who use Keymonk. `tools/release-notes.sh` shows
+the notes ahead of time.
 
-The release lists every commit since the last one, with a link to its pull request or commit and to the issues it
-closes, so write commit titles for the people who read them. Changes to the app come first, then the website, then
-the project itself. `tools/release-notes.sh` shows the list ahead of time.
+**The signing key.** Keymonk updates itself only to a release signed with the key that's built into the app. Make it
+once with `tools/sign-release.sh --new-key`, commit the change to `src/updates.blood`, and back up
+`~/.ssh/keymonk-release` somewhere that isn't GitHub. Without a key or a signature, Keymonk only says that a new
+version is out and how to get it with Homebrew.
 
-The workflow needs a deploy key with write access to the tap, in a secret called `TAP_DEPLOY_KEY`. Without
-it the release is still made, and the cask has to be updated by hand with `tools/write-cask.sh`.
+**The tap key.** The workflow updates the cask with a deploy key that can write to the tap, in a secret called
+`TAP_DEPLOY_KEY`. Without it the release is still made, and `tools/write-cask.sh` updates the cask by hand.

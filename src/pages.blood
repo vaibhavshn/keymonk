@@ -36,8 +36,7 @@ priv fn recorder(a: App, t: Theme, mut v: ui.View<Msg>, key: str, rec: Rec, caps
 }
 
 /// A button that shows what's chosen and opens the list to choose from.
-priv fn chooser(a: App, t: Theme, mut v: ui.View<Msg>, key: str, name: str, detail: str, w: f32, msg: Msg, picture: (mut ui.View<Msg>) -> ()) {
-    let _ = a
+priv fn chooser(t: Theme, mut v: ui.View<Msg>, key: str, name: str, detail: str, w: f32, msg: Msg, picture: (mut ui.View<Msg>) -> ()) {
     let base = t.raised
     let st = v.style(ui.Style { bg: .Some(c(base)), hover_bg: .Some(mix(base, t.text, 0.03)), pressed_bg: .Some(mix(base, t.text, 0.07)), radius: 8.0, border_w: 1.0, border: .Some(c(t.edge)) })
     let tall = !detail.is_empty()
@@ -71,8 +70,8 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         v.col("keys", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "When I press")
             recorder(a, t, mut v, "rec", .Keys, caps_of(s), "Click, then press the keys", "Press the keys you want", w, true, true)
-            if a.rec_hint && a.rec != Rec.Press { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
-            if a.draft_clash() is .Some(k) { note(t, mut v, "clash", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) }
+            if a.rec_hint && a.rec != Rec.Press { note(mut v, "hint", "info", REC_HINT, t.dim, w) }
+            if a.draft_clash() is .Some(k) { note(mut v, "clash", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) }
             v.row("lead", ui.Box { w: .Fill, h: px(32.0), align: .Center, gap: 10.0 }) { mut v =>
                 tx(mut v, "a", "or", c(t.faint), FONT, ui.FACE_REGULAR)
                 match a.set.leader { .Some(l) => keycaps(t, mut v, "lk", l.caps(), false, false), .None => tx(mut v, "nl", "the leader key", c(t.dim), FONT, ui.FACE_REGULAR) }
@@ -83,13 +82,13 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 recorder(a, t, mut v, "letter", .Letter, letter_caps(s.leader), "One key", "Press a key", 108.0, false, true)
             }
             if w < 420.0 { v.row("lead2", ui.Box { w: .Fill, h: px(32.0), align: .Center, gap: 10.0 }) { mut v => tx(mut v, "a", "in", c(t.faint), FONT, ui.FACE_REGULAR); group_button(a, t, mut v, "group", s.group, "No group", std.num.min(190.0, w - 24.0)) } }
-            if a.rec == Rec.Letter && !a.rec_note.is_empty() { note(t, mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
-            else if a.rec != Rec.Letter { if keymonk.store.leader_clash(s.group, s.leader, s.uid, .Some(s.scope.clone()), a.all(), a.set.groups) is .Some(k) { note(t, mut v, "lc", "triangle-alert", k.text, t.bad, w) } }
+            if a.rec == Rec.Letter && !a.rec_note.is_empty() { note(mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
+            else if a.rec != Rec.Letter { if keymonk.store.leader_clash(s.group, s.leader, s.uid, .Some(s.scope.clone()), a.all(), a.set.groups) is .Some(k) { note(mut v, "lc", "triangle-alert", k.text, t.bad, w) } }
         }
         v.col("where", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "Works in")
-            chooser(a, t, mut v, "c", s.scope.words(), "", w, Msg.ChooseWhere) { mut v => app_stack(a, t, mut v, s.scope.apps) }
-            if s.scope.only() && gone_apps(a, s.scope) is .Some(said) { note(t, mut v, "gone", "info", said, t.dim, w) }
+            chooser(t, mut v, "c", s.scope.words(), "", w, Msg.ChooseWhere) { mut v => app_stack(a, t, mut v, s.scope.apps) }
+            if s.scope.only() && gone_apps(a, s.scope) is .Some(said) { note(mut v, "gone", "info", said, t.dim, w) }
         }
         // What to do.
         do_form(a, t, mut v, w)
@@ -110,34 +109,34 @@ priv fn do_form(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
     let act = a.draft.action
     v.col("do", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
         heading(t, mut v, "h", "Do this")
-        chooser(a, t, mut v, "kind", if act.is_profile() { keymonk.actions.PROFILE_TITLE } else { act.kind.title() }, if act.is_profile() { "In a new window." } else { act.kind.about() }, w, Msg.OpenPick { pick: .Action }) { mut v => tile(t, mut v, "f", act.kind, 24.0, false) }
+        chooser(t, mut v, "kind", if act.is_profile() { keymonk.actions.PROFILE_TITLE } else { act.kind.title() }, if act.is_profile() { "In a new window." } else { act.kind.about() }, w, Msg.OpenPick { pick: .Action }) { mut v => tile(t, mut v, "f", act.kind, 24.0, false) }
         if act.kind.wants_app() || act.kind.app_optional() {
             let named = if act.app.is_empty() { act.app_id.clone() } else { act.app.clone() }
             let shown = if !named.is_empty() { named } else if act.kind.wants_app() { "Choose an app" } else if act.kind == keymonk.actions.Kind.OpenUrl { "Your usual browser" } else { "The usual app" }
-            chooser(a, t, mut v, "app", shown, "", w, Msg.OpenPick { pick: .App }) { mut v =>
+            chooser(t, mut v, "app", shown, "", w, Msg.OpenPick { pick: .App }) { mut v =>
                 if act.app_id.is_empty() { v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", if act.kind == keymonk.actions.Kind.OpenUrl { "globe" } else { "app-window" }, 15.0, c(t.dim)) } } else { app_face(a, t, mut v, "f", act.app_id, 22.0) }
             }
         }
         if act.takes_profile() || act.could_take_profile() {
-            chooser(a, t, mut v, "profile", if act.could_take_profile() { "Choose a profile" } else if act.profile.is_empty() { "The last profile you used" } else { "Profile: ${act.profile_label()}" }, if act.could_take_profile() { "Opens it in a new window." } else { "" }, w, Msg.OpenPick { pick: .Profile }) { mut v =>
+            chooser(t, mut v, "profile", if act.could_take_profile() { "Choose a profile" } else if act.profile.is_empty() { "The last profile you used" } else { "Profile: ${act.profile_label()}" }, if act.could_take_profile() { "Opens it in a new window." } else { "" }, w, Msg.OpenPick { pick: .Profile }) { mut v =>
                 v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "user-round", 15.0, c(t.dim)) }
             }
         }
         if act.kind == keymonk.actions.Kind.PressKeys {
             heading(t, mut v, "pk", "Keys to press there")
             recorder(a, t, mut v, "press", .Press, match keymonk.keys.parse(act.value) { .Some(k) => k.caps(), .None => [] }, "Click, then press the keys", "Press the keys the app expects", w, false, true)
-            if a.rec == Rec.Press && a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
+            if a.rec == Rec.Press && a.rec_hint { note(mut v, "hint", "info", REC_HINT, t.dim, w) }
         } else if act.kind == keymonk.actions.Kind.Chain {
             steps_list(t, mut v, act, w)
         } else if act.kind.wants_shortcut() {
-            chooser(a, t, mut v, "named", if act.value.is_empty() { "Choose an Apple Shortcut" } else { act.value }, "", w, Msg.OpenPick { pick: .Named }) { mut v =>
+            chooser(t, mut v, "named", if act.value.is_empty() { "Choose an Apple Shortcut" } else { act.value }, "", w, Msg.OpenPick { pick: .Named }) { mut v =>
                 v.row("f", ui.Box { w: px(24.0), h: px(24.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "workflow", 15.0, c(t.dim)) }
             }
             if act.kind == keymonk.actions.Kind.DoNotDisturb && act.value.is_empty() {
-                note(t, mut v, "how", "info", "macOS lets only its Shortcuts app switch this. Make a shortcut there with the action Set Focus, set to Toggle Do Not Disturb, and come back.", t.dim, w)
+                note(mut v, "how", "info", "macOS lets only its Shortcuts app switch this. Make a shortcut there with the action Set Focus, set to Toggle Do Not Disturb, and come back.", t.dim, w)
                 v.row("ob", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0 } }) { mut v => button(t, mut v, "o", "Open Shortcuts", "", Look.Plain, Msg.OpenShortcuts) }
             } else if a.names_read && !act.value.is_empty() && !a.names.contains(act.value.trim()) {
-                note(t, mut v, "gone", "triangle-alert", "Shortcuts has none with this name any more.", t.warn, w)
+                note(mut v, "gone", "triangle-alert", "Shortcuts has none with this name any more.", t.warn, w)
             }
         } else if act.kind.keeps_lines() {
             heading(t, mut v, "vl", act.kind.value_label())
@@ -163,7 +162,7 @@ priv fn do_form(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
             }
         }
         let p = act.problem()
-        if a.tried && !p.is_empty() { note(t, mut v, "bad", "triangle-alert", p, t.bad, w) } else { permission_note(a, t, mut v, act, w) }
+        if a.tried && !p.is_empty() { note(mut v, "bad", "triangle-alert", p, t.bad, w) } else { permission_note(a, t, mut v, act, w) }
     }
 }
 
@@ -223,13 +222,13 @@ priv fn permission_note(a: App, t: Theme, mut v: ui.View<Msg>, act: keymonk.acti
         .Automation => {
             if act.app_id.is_empty() && act.kind != keymonk.actions.Kind.DarkMode { return }
             let who = if act.kind == keymonk.actions.Kind.DarkMode { "System Events, the part of macOS that switches dark mode" } else { act.app.clone() }
-            note(t, mut v, "perm", "info", "The first time, macOS asks whether Keymonk may control $who.", t.dim, w)
+            note(mut v, "perm", "info", "The first time, macOS asks whether Keymonk may control $who.", t.dim, w)
         }
         .KeyPresses => {
             // In a chain, each step says this for itself.
             if a.may_press || (act.app_id.is_empty() && act.kind != keymonk.actions.Kind.PasteText) { return }
             v.col("perm", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
-                note(t, mut v, "n", "lock", if act.kind == keymonk.actions.Kind.PasteText { "Pasting into another app needs a macOS permission that Keymonk doesn't have yet." } else if act.kind == keymonk.actions.Kind.PressKeys { "Pressing keys in another app needs a macOS permission that Keymonk doesn't have yet." } else { "${act.app} has no command for this, so Keymonk presses the keys for you. That needs a macOS permission it doesn't have yet." }, t.warn, w)
+                note(mut v, "n", "lock", if act.kind == keymonk.actions.Kind.PasteText { "Pasting into another app needs a macOS permission that Keymonk doesn't have yet." } else if act.kind == keymonk.actions.Kind.PressKeys { "Pressing keys in another app needs a macOS permission that Keymonk doesn't have yet." } else { "${act.app} has no command for this, so Keymonk presses the keys for you. That needs a macOS permission it doesn't have yet." }, t.warn, w)
                 v.row("b", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0 } }) { mut v => button(t, mut v, "p", "See permissions", "", Look.Plain, Msg.Go { page: .Permissions }) }
             }
         }
@@ -570,7 +569,7 @@ priv fn move_row(a: App, t: Theme, mut v: ui.View<Msg>, s: keymonk.store.Shortcu
                 v.row("l", ui.Box { w: px(MOVE_LEAD_W), pad: ui.Insets { left: 8.0 } }) { mut v => keycaps(t, mut v, "c", letter_caps(s.leader), false, true) }
             }
         }
-        if !said.is_empty() { v.row("s", ui.Box { w: .Fill, pad: ui.Insets { left: 50.0, right: 12.0, bottom: 9.0 } }) { mut v => note(t, mut v, "n", "triangle-alert", said, t.warn, w - 64.0) } }
+        if !said.is_empty() { v.row("s", ui.Box { w: .Fill, pad: ui.Insets { left: 50.0, right: 12.0, bottom: 9.0 } }) { mut v => note(mut v, "n", "triangle-alert", said, t.warn, w - 64.0) } }
     }
 }
 
@@ -621,9 +620,9 @@ priv fn leader_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         v.col("k", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "The leader")
             recorder(a, t, mut v, "rec", .Leader, match a.set.leader { .Some(l) => l.caps(), .None => [] }, "Click, then press the keys", "Press the keys you want", w, true, true)
-            if a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
-            if a.refused.contains(keymonk.store.LEADER_ID) { note(t, mut v, "no", "triangle-alert", "Another app is using these keys, so the leader doesn't work yet. Pick others.", t.bad, w) }
-            else if a.set.leader is .Some(l) { if keymonk.store.clash(l, keymonk.store.LEADER_ID, .None, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, t.warn, w) } }
+            if a.rec_hint { note(mut v, "hint", "info", REC_HINT, t.dim, w) }
+            if a.refused.contains(keymonk.store.LEADER_ID) { note(mut v, "no", "triangle-alert", "Another app is using these keys, so the leader doesn't work yet. Pick others.", t.bad, w) }
+            else if a.set.leader is .Some(l) { if keymonk.store.clash(l, keymonk.store.LEADER_ID, .None, a.items, a.set, a.system) is .Some(k) { note(mut v, "cl", "triangle-alert", k.text, t.warn, w) } }
         }
         let all = a.all()
         v.col("l", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
@@ -728,8 +727,8 @@ priv fn group_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 tx(mut v, "b", "then", c(t.faint), FONT, ui.FACE_REGULAR)
                 recorder(a, t, mut v, "letter", .GroupLetter, letter_caps(g.key), "One key", "Press a key", 108.0, false, true)
             }
-            if a.rec == Rec.GroupLetter && !a.rec_note.is_empty() { note(t, mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
-            else if a.tried && a.rec != Rec.GroupLetter && !a.group_problem().is_empty() { note(t, mut v, "p", "triangle-alert", a.group_problem(), t.bad, w) }
+            if a.rec == Rec.GroupLetter && !a.rec_note.is_empty() { note(mut v, "ln", "info", a.rec_note, t.accent_ink, w) }
+            else if a.tried && a.rec != Rec.GroupLetter && !a.group_problem().is_empty() { note(mut v, "p", "triangle-alert", a.group_problem(), t.bad, w) }
         }
         v.col("icon", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "Icon")
@@ -741,9 +740,9 @@ priv fn group_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         v.col("direct", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "Open it straight away with")
             recorder(a, t, mut v, "rec", .GroupKeys, group_caps(g), "Optional. Click, then press the keys", "Press the keys you want", w, true, true)
-            if a.rec_hint { note(t, mut v, "hint", "info", REC_HINT, t.dim, w) }
-            if !fresh && a.refused.contains(g.uid) { note(t, mut v, "no", "triangle-alert", "Another app is using these keys. Pick others.", t.bad, w) }
-            else if g.keys is .Some(l) { if keymonk.store.clash(l, g.uid, .None, a.items, a.set, a.system) is .Some(k) { note(t, mut v, "cl", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) } }
+            if a.rec_hint { note(mut v, "hint", "info", REC_HINT, t.dim, w) }
+            if !fresh && a.refused.contains(g.uid) { note(mut v, "no", "triangle-alert", "Another app is using these keys. Pick others.", t.bad, w) }
+            else if g.keys is .Some(l) { if keymonk.store.clash(l, g.uid, .None, a.items, a.set, a.system) is .Some(k) { note(mut v, "cl", "triangle-alert", k.text, if k.hard { t.bad } else { t.warn }, w) } }
         }
         if !fresh {
             v.row("del", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
