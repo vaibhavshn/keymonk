@@ -69,7 +69,7 @@ const DO = {
   terminal() { windowToggle("terminal", "Terminal") },
   work() { windowToggle("work", "Work browser") },
   again() { const away = editor.classList.toggle("away"); againKey.setAttribute("aria-pressed", String(away)); tell(away ? "Editor hidden" : "Editor opened") },
-  leader() { over.hidden ? openPanel() : closePanel() },
+  leader() { if (over.hidden && inView($(".sets"))) { startSets(); return } over.hidden ? openPanel() : closePanel() },
   install() { $("#install").scrollIntoView() },
   file() { $(".file").scrollIntoView() },
 }
@@ -89,7 +89,7 @@ const LETTERS = [
   ["d", "moon", "Toggle dark mode", "night"], ["f", "clipboard", "See the shortcuts file", "file"], ["i", "download", "Install Keymonk", "install"],
 ]
 const panelHTML = head => `<header>${head}</header>` + LETTERS.map(([k, ic, name]) => `<button data-letter="${k}">${svg(ic)}<span>${name}</span><span class="k" aria-hidden="true">${k.toUpperCase()}</span></button>`).join("")
-$("#inline").innerHTML = panelHTML(`Press a letter ${combo(["ctrl", "alt", "k"])}`)
+$("#inline").innerHTML = panelHTML(`Press a letter ${combo(["alt", "k"])}`)
 $("#leader").innerHTML = panelHTML(`Press a letter <span class="combo"><kbd>esc</kbd></span>`)
 let before = null
 function openPanel() { before = document.activeElement; over.hidden = false; $("#leader").focus({ preventScroll: true }); tell("Leader key. Press a letter.") }
@@ -177,6 +177,8 @@ addEventListener("keydown", e => {
     DO[ACTS[e.code][0]]()
     return
   }
+  if (inView($(".moves")) && moveKey(e)) { e.preventDefault(); return }
+  if (over.hidden && setsKey(e)) { e.preventDefault(); return }
   if (over.hidden) return
   if (e.key === "Escape") { closePanel(); return }
   if (e.key === "Tab") {
@@ -188,6 +190,92 @@ addEventListener("keydown", e => {
 // macOS doesn't report other keys going up while Command is held, so letting go of it clears them all.
 addEventListener("keyup", e => { show(e.code, false); if (e.key === "Meta") release() })
 addEventListener("blur", release)
+
+const inView = el => { const r = el.getBoundingClientRect(); return r.top < innerHeight * .6 && r.bottom > innerHeight * .4 }
+
+// ---- groups ----
+const sets = $("#sets"), did = $("#did"), pathBox = $("#path")
+const DISPLAY = p => `<span class="mini"><i style="inset:${p[1] * 100}% ${100 - (p[0] + p[2]) * 100}% ${100 - (p[1] + p[3]) * 100}% ${p[0] * 100}%"></i></span>`
+const GROUPS = {
+  "": { rows: [["t", "terminal", "Open the terminal", () => ["terminal", "The terminal opens"]], ["m", "volume-x", "Mute or unmute", () => { mute = !mute; return meter() }]] },
+  w: { name: "Windows", ic: "app-window", rows: [["h", 0, "Left half", [0, 0, .5, 1]], ["l", 0, "Right half", [.5, 0, .5, 1]], ["k", 0, "Top half", [0, 0, 1, .5]], ["f", 0, "Fill the screen", [0, 0, 1, 1]], ["c", 0, "Centre", [.22, .2, .56, .6]]] },
+  g: { name: "Git", ic: "git-branch", rows: [["p", "terminal", "Pull the latest changes", () => ["terminal", "git pull --rebase", "code"]], ["s", "terminal", "Show what changed", () => ["terminal", "git status", "code"]], ["o", "link", "Open your pull requests", () => ["link", "github.com/pulls opens"]]] },
+  s: { name: "Sound", ic: "volume-2", stay: true, rows: [["k", "volume-2", "Volume up", () => { level = Math.min(16, level + 1); mute = false; return meter() }], ["j", "volume-1", "Volume down", () => { level = Math.max(0, level - 1); mute = false; return meter() }], ["m", "volume-x", "Mute or unmute", () => { mute = !mute; return meter() }]] },
+}
+let level = 6, mute = false, group = "", pressed = [], closing = 0
+const meter = () => { const n = mute ? 0 : level; return [n ? "volume-2" : "volume-x", `<span class="meter" role="img" aria-label="Volume ${n} of 16">${Array.from({ length: 16 }, (_, i) => `<i${i < n ? ' class="on"' : ""}></i>`).join("")}</span>`, "raw"] }
+function drawPath() {
+  const first = `<div class="cap3 long${pressed.length ? " down" : ""}">${svg("alt")}<span>K</span></div>`
+  pathBox.innerHTML = first + [1, 2].map(i => pressed[i] ? `<div class="cap3 blue down">${pressed[i].toUpperCase()}</div>` : `<div class="cap3 empty"></div>`).join("")
+}
+function drawSets() {
+  const g = GROUPS[group], row = ([k, ic, name, what]) => `<button data-set="${k}">${Array.isArray(what) ? DISPLAY(what) : svg(ic)}<span>${name}</span><span class="k" aria-hidden="true">${k.toUpperCase()}</span></button>`
+  sets.innerHTML = (group
+    ? `<header><button class="back" data-back aria-label="Back">${svg("chevron-left")}</button><b>${g.name}</b><span class="combo"><kbd>delete</kbd></span></header>`
+    : `<header>Press a letter ${combo(["alt", "k"])}</header>`) + g.rows.map(row).join("")
+    + (group ? "" : `<hr>` + ["w", "g", "s"].map(k => `<button data-set="${k}" class="more">${svg(GROUPS[k].ic)}<span>${GROUPS[k].name}</span>${svg("chevron-right")}<span class="k" aria-hidden="true">${k.toUpperCase()}</span></button>`).join(""))
+}
+function result(r) { did.innerHTML = r ? `${r[2] === "mini" ? r[0] : svg(r[0])}${r[2] === "code" ? `<code>${esc(r[1])}</code>` : r[2] === "raw" ? r[1] : `<span>${r[1]}</span>`}` : `<span class="idle">Nothing pressed yet</span>` }
+function openSet(k) { clearTimeout(closing); group = k; const had = sets.contains(document.activeElement); drawSets(); if (had) sets.focus({ preventScroll: true }) }
+function startSets() { pressed = ["k"]; openSet(""); drawPath(); sets.focus({ preventScroll: true }); tell("Leader key. Press a letter.") }
+function setLetter(k) {
+  clearTimeout(closing)
+  if (!group && GROUPS[k] && k) { pressed = ["k", k]; openSet(k); drawPath(); tell(`${GROUPS[k].name} opened`); return true }
+  const g = GROUPS[group], row = g.rows.find(r => r[0] === k)
+  if (!row) return false
+  pressed = group ? ["k", group, k] : ["k", k]
+  drawPath()
+  result(Array.isArray(row[3]) ? [DISPLAY(row[3]), row[2], "mini"] : row[3]())
+  for (const b of $$("button", sets)) b.classList.toggle("hit", b.dataset.set === k)
+  // Like the real one: it closes after a key, unless the group stays open.
+  if (!g.stay) closing = setTimeout(() => openSet(""), 1100); else closing = setTimeout(() => $(`[data-set=${k}]`, sets)?.classList.remove("hit"), 500)
+  return true
+}
+function setsKey(e) {
+  if (!sets.contains(document.activeElement) || mods(e).length) return false
+  if (e.key === "Backspace" || e.key === "Escape") { if (!group) return false; pressed = ["k"]; openSet(""); drawPath(); return true }
+  return setLetter(name(e.code))
+}
+sets.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; if ("back" in b.dataset) { pressed = ["k"]; openSet(""); drawPath() } else setLetter(b.dataset.set) })
+drawSets(); drawPath(); result()
+
+// ---- windows ----
+const room = $("#room"), placed = $("#placed"), T = 1 / 3
+const PLACES = [
+  ["Left half", [0, 0, .5, 1], ["ctrl", "alt", "←"]], ["Right half", [.5, 0, .5, 1], ["ctrl", "alt", "→"]], ["Top half", [0, 0, 1, .5], ["ctrl", "alt", "↑"]], ["Bottom half", [0, .5, 1, .5], ["ctrl", "alt", "↓"]],
+  ["Top left", [0, 0, .5, .5], ["ctrl", "alt", "shift", "u"]], ["Top right", [.5, 0, .5, .5], ["ctrl", "alt", "shift", "i"]], ["Bottom left", [0, .5, .5, .5], ["ctrl", "alt", "shift", "j"]], ["Bottom right", [.5, .5, .5, .5], ["ctrl", "alt", "shift", "k"]],
+  ["Left third", [0, 0, T, 1], ["ctrl", "alt", "shift", "1"]], ["Middle third", [T, 0, T, 1], ["ctrl", "alt", "shift", "2"]], ["Right third", [2 * T, 0, T, 1], ["ctrl", "alt", "shift", "3"]],
+  ["Fill the screen", [0, 0, 1, 1], ["ctrl", "alt", "return"]], ["Centre", 0, ["ctrl", "alt", "shift", "return"]], ["Restore last size", 1, ["ctrl", "alt", "delete"]],
+]
+const spots = { shop: { at: [.05, .07, .56, .74] }, note: { at: [.43, .24, .46, .62] } }
+let front = "note"
+function drawRoom() {
+  for (const w of $$("[data-w]", room)) {
+    const [x, y, ww, h] = spots[w.dataset.w].at
+    Object.assign(w.style, { left: x * 100 + "%", top: y * 100 + "%", width: ww * 100 + "%", height: h * 100 + "%" })
+    w.classList.toggle("front", w.dataset.w === front)
+  }
+}
+function put(i) {
+  const [title, to, keys] = PLACES[i], s = spots[front]
+  if (to === 1) { if (s.was) { s.at = s.was; s.was = null } }
+  else { s.was ??= s.at; s.at = to || [(1 - s.at[2]) / 2, (1 - s.at[3]) / 2, s.at[2], s.at[3]] }
+  drawRoom(); said(i)
+  for (const b of $$("button", places)) b.setAttribute("aria-pressed", String(+b.dataset.p === i && to !== 1))
+}
+const said = i => { placed.innerHTML = `<b>${PLACES[i][0]}</b>${combo(PLACES[i][2])}` }
+const places = $("#places")
+places.innerHTML = PLACES.map(([title, to], i) => `<button data-p="${i}" aria-label="${title}" aria-pressed="false">${to === 1 ? svg("undo-2") : DISPLAY(to || [.22, .2, .56, .6])}</button>`).join("")
+places.addEventListener("click", e => { const b = e.target.closest("button"); if (b) { put(+b.dataset.p); hear(PLACES[b.dataset.p][2]) } })
+places.addEventListener("pointerover", e => { const b = e.target.closest("button"); if (b) said(+b.dataset.p) })
+room.addEventListener("pointerdown", e => { const w = e.target.closest("[data-w]"); if (w) { front = w.dataset.w; drawRoom() } })
+function moveKey(e) {
+  const id = [...mods(e), name(e.code)].join(" "), i = PLACES.findIndex(p => p[2].join(" ") === id)
+  if (i < 0) return false
+  if (!e.repeat) { put(i); hear(PLACES[i][2]) }
+  return true
+}
+drawRoom(); said(0)
 
 // ---- profiles ----
 const pair = $(".pair")
