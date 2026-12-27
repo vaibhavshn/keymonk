@@ -18,6 +18,8 @@
   screenshot.
 - **Files and links:** open a project in your editor, a folder or a page.
 - **Commands and text:** run a shell command or an Apple Shortcut, or copy a saved snippet.
+- **See what's running:** a command's last line, a button to stop it, and one to open it in Terminal, Ghostty,
+  Rex and others.
 - **Leader key:** press Control Option K, then one letter, so you remember words and not key positions.
 - **Warnings about clashes** with macOS, common app shortcuts and your own.
 - **One plain file** for everything, ready for your dotfiles.
@@ -53,8 +55,8 @@ and drag Keymonk into Applications.
   <img src="docs/images/edit-light.png" alt="Setting up a shortcut that opens a new Chrome window in the Work profile">
 </picture>
 
-Click the menu bar icon to open the window again, or right click it for Settings, updates and Quit. You can
-hide the icon in Settings.
+Click the menu bar icon to open the window again, or right click it to stop what's running, look for
+updates or quit. You can hide the icon in Settings.
 
 Everything is saved in `~/.config/keymonk/shortcuts.toml`. The
 [shortcuts file guide](docs/shortcuts-file.md) shows what you can write there.
@@ -71,7 +73,7 @@ Shortcuts work in every app with nothing to grant.
 ## Privacy
 
 - Keymonk never sees what you type. macOS only tells it when one of your own shortcuts is pressed.
-- It goes online only to look for updates on GitHub, once a day. You can turn that off in Settings.
+- It goes online only to look for updates, once a day. You can turn that off in Settings.
 - A command that arrives in an imported or edited file stays off until you've read and allowed it.
 
 ## Updates

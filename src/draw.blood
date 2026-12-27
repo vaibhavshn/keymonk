@@ -30,6 +30,7 @@ pub fn draw(a: App, mut v: ui.View<Msg>) {
                     .List => list_page(a, t, mut v),
                     .Leader => leader_page(a, t, mut v),
                     .Review => review_page(a, t, mut v),
+                    .Running => running_page(a, t, mut v),
                     .Ideas => ideas_page(a, t, mut v),
                     .Permissions => permissions_page(a, t, mut v),
                     .Settings => settings_page(a, t, mut v),
@@ -75,6 +76,8 @@ priv fn sidebar(a: App, page: Theme, mut v: ui.View<Msg>) {
             side_item(a, t, mut v, "leader", LEADER_ICON, "Leader keys", .Leader, 0, false)
             let n = a.review_count()
             if n > 0 { side_item(a, t, mut v, "review", "shield-alert", "Needs review", .Review, n, true) }
+            let busy = a.running.len()
+            if busy > 0 || a.page == Page.Running { side_item(a, t, mut v, "running", "play", "Running", .Running, busy, false) }
             side_item(a, t, mut v, "ideas", "lightbulb", "Ideas", .Ideas, 0, false)
             v.spacer("g", .Fill, px(14.0))
             side_item(a, t, mut v, "perm", "lock", "Permissions", .Permissions, 0, false)
@@ -168,8 +171,12 @@ priv fn toast(a: App, t: Theme, mut v: ui.View<Msg>) {
         let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(ca(0xFFFFFFu32, 0.08)), overlay: true })
         v.row("b", ui.Box { w: .Hug, max_w: w, align: .Center, gap: 9.0, style: st, pad: ui.Insets { left: 13.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v =>
             icon(mut v, "i", if a.toast_bad { "triangle-alert" } else { "circle-check" }, 16.0, c(if a.toast_bad { 0xDDB062u32 } else { 0x7DBE92u32 }))
-            let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - 80.0, 3)
+            let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - (if a.gone.is_some() { 140.0 } else { 80.0 }), 3)
             v.col("t", ui.Box { w: .Hug }) { mut v => for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: px(18.0), align: .Center }) { mut v => tx(mut v, "l", lines[i], c(0xF4F4F1u32), 12.0, ui.FACE_MEDIUM) } } }
+            if a.gone.is_some() {
+                let us = v.style(ui.Style { radius: 6.0, bg: .Some(ca(0xFFFFFFu32, 0.12)), hover_bg: .Some(ca(0xFFFFFFu32, 0.2)) })
+                v.row("undo", ui.Box { w: .Hug, h: px(22.0), align: .Center, style: us, pad: ui.Insets { left: 9.0, right: 9.0 } }) { mut v => v.on_click(Msg.Undo); tx(mut v, "t", "Undo", c(0xFFFFFFu32), 11.5, ui.FACE_MEDIUM) }
+            }
             let xs = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ca(0xFFFFFFu32, 0.1)) })
             v.row("x", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center, style: xs }) { mut v => v.on_click(Msg.CloseToast); icon(mut v, "i", "x", 13.0, ca(0xFFFFFFu32, 0.65)) }
         }
@@ -248,8 +255,10 @@ priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys
     let st = v.style(ui.Style { radius: 7.0, hover_bg: .Some(ov(t, 0.035)), pressed_bg: .Some(ov(t, 0.06)) })
     v.row_at("s", s.uid.to_u64(), ui.Box { w: .Fill, h: px(ROW_H), align: .Center, gap: 14.0, style: st, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
         v.on_click(Msg.Edit { uid: s.uid })
+        let here = v.scope_id()
+        let hot = v.hover_within(here)
         // What's left after the icon, the keys, the switch and the gaps between them.
-        let room = std.num.max(30.0, w - 20.0 - 26.0 - 10.0 - 24.0 - 14.0 - (if keys > 0.0 { keys + 14.0 } else { 0.0 }))
+        let room = std.num.max(30.0, w - 20.0 - 26.0 - 10.0 - 24.0 - 14.0 - 24.0 - 10.0 - (if keys > 0.0 { keys + 14.0 } else { 0.0 }))
         v.row("a", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
             face(a, mut v, "f", s.action, 26.0, off)
             v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
@@ -266,11 +275,14 @@ priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys
                 if !s.leader.is_empty() { leader_pill(t, mut v, "l", s.leader, off) }
             }
         }
+        // Shows up under the pointer, so the list stays quiet.
+        v.row("del", ui.Box { w: px(20.0), h: px(24.0), align: .Center, justify: .End }) { mut v => if hot { icon_button(t, mut v, "b", "Delete ${s.title()}", "trash-2", Msg.Remove { uid: s.uid }) } }
         switch(t, mut v, "sw", s.title(), state != State.Off && state != State.Review, 14.0, a.paused, Msg.Toggle { uid: s.uid })
     }
 }
 
 priv fn row_detail(a: App, t: Theme, s: keymonk.store.Shortcut, state: State) -> (str, u32) {
+    if a.runs(s.action) { return ("Running", t.good) }
     if state == State.Review { return ("Look at this one before it can run", t.warn) }
     let p = s.action.problem()
     if !p.is_empty() { return (p, t.bad) }

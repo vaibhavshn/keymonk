@@ -22,6 +22,17 @@ the app expects it.
 - **Firefox's newer profile switcher** keeps its profiles elsewhere. Keymonk lists the ones on Firefox's
   `about:profiles` page.
 
+## Commands
+
+A command runs with your login shell, in a process group of its own. What it prints goes to a file in
+`~/Library/Caches/app.keymonk.Keymonk.running`, which only you can read, and which goes away when the command
+ends. A file that grows past 20 MB is cut back.
+
+- **Stop** asks the whole group to end, and forces it after 8 seconds.
+- **Open in a terminal** runs a small script that follows that file. The command stays where it is, so closing
+  the window leaves it running, and Control C stops it.
+- Quitting Keymonk leaves commands running, but it no longer shows them after that.
+
 ## Updates
 
 Ten seconds after it starts, and then once a day, Keymonk asks GitHub for the newest release. A newer one

@@ -5,7 +5,7 @@ namespace keymonk
 pub const VERSION: str = "0.5.0"
 
 @derive(Copy, Eq)
-pub enum Page { List, Leader, Review, Ideas, Permissions, Settings, Edit }
+pub enum Page { List, Leader, Review, Running, Ideas, Permissions, Settings, Edit }
 
 /// What the editor is asking the person to choose from, in place of its form.
 @derive(Copy, Eq)
@@ -47,6 +47,8 @@ pub enum Do {
     Focus { id: str }
     LookForUpdate
     InstallUpdate
+    Stop { id: u32 }
+    OpenRunning { id: u32 }
     Quit
 }
 
@@ -60,7 +62,6 @@ pub enum Msg {
     Back
     SaveDraft
     RunDraft
-    AskDelete
     Delete
     OpenPick { pick: Pick }
     PickQuery { text: str }
@@ -78,6 +79,10 @@ pub enum Msg {
     ChooseFolder
     Allow { uid: u32 }
     Remove { uid: u32 }
+    Undo
+    Stop { id: u32 }
+    OpenRunning { id: u32 }
+    Terminal { name: str }
     AddIdea { index: u64 }
     Pause
     Login
@@ -106,6 +111,8 @@ pub struct Sheet {
     pub note: str = ""
 }
 
+pub struct Gone { pub item: keymonk.store.Shortcut, pub at: u64 }
+
 pub struct App {
     pub set: keymonk.store.Settings
     pub news: keymonk.updates.News = keymonk.updates.News {}
@@ -125,7 +132,8 @@ pub struct App {
     pub draft: keymonk.store.Shortcut
     /// The person tried to save, so what's missing is shown.
     pub tried: bool = false
-    pub sure: bool = false
+    /// The shortcut that was just deleted, and its place in the list, while it can still come back.
+    pub gone: Option<Gone> = .None
     pub rec: Rec = .Off
     pub rec_note: str = ""
     /// What the recorder has seen: the modifiers held now, whether any key arrived since the last
@@ -150,6 +158,7 @@ pub struct App {
     pub refused: Vec<u32> = []
     pub paused: bool = false
     pub awake: bool = false
+    pub running: Vec<Running> = []
     pub may_press: bool = false
     pub login: keymonk.mac.Login = .Unavailable
 
@@ -255,6 +264,7 @@ pub fn App.app_rows(a: App) -> Vec<u64> {
 pub fn App.say(mut a: App, text: str, bad: bool) {
     a.toast = text.clone()
     a.toast_bad = bad
+    a.gone = .None
     a.toast_until = a.now + (if bad { 9_000_000_000u64 } else { 3_500_000_000u64 })
     a.dirty = true
 }
@@ -303,7 +313,6 @@ priv fn start_recording(mut a: App, rec: Rec) {
 
 pub fn update(mut a: App, msg: Msg) {
     if !(msg is .Record { .. }) { stop_recording(mut a) }
-    if !(msg is .Delete) && !(msg is .AskDelete) { a.sure = false }
     match msg {
         .Go { page } => { a.page = page; a.pick = .Nothing; if page == Page.Ideas { a.todo.push(Do.ReadApps) } }
         .Query { text } => { a.query = text.clone(); if a.page != Page.List { a.page = .List } }
@@ -341,8 +350,7 @@ pub fn update(mut a: App, msg: Msg) {
             if !p.is_empty() { a.tried = true; return }
             a.todo.push(Do.Run { action: a.draft.action.clone(), name: a.draft.title() })
         }
-        .AskDelete => a.sure = true,
-        .Delete => { let id = a.draft.uid; a.page = a.from; a.sure = false; remove(mut a, id) }
+        .Delete => { let id = a.draft.uid; a.page = a.from; remove(mut a, id) }
         .OpenPick { pick } => open_pick(mut a, pick),
         .PickQuery { text } => a.pick_query = text.clone(),
         .PickKind { kind } => {
@@ -408,6 +416,18 @@ pub fn update(mut a: App, msg: Msg) {
             a.say("\"$t\" is on.", false)
             if a.review_count() == 0 { a.page = .List }
         }
+        .Undo => {
+            let was: Option<Gone> = move std.mem.take(mut a.gone)
+            let .Some(g) = move was else { return }
+            let Gone { item, at } = move g
+            let t = item.title()
+            if at < a.items.len() { let _ = try a.items.insert(at, item) } else { a.items.push(item) }
+            save(mut a)
+            a.say("\"$t\" is back.", false)
+        }
+        .Stop { id } => a.todo.push(Do.Stop { id }),
+        .OpenRunning { id } => a.todo.push(Do.OpenRunning { id }),
+        .Terminal { name } => { a.set.terminal = name.clone(); save(mut a) }
         .Remove { uid } => { remove(mut a, uid); if a.page == Page.Review && a.review_count() == 0 { a.page = .List } }
         .AddIdea { index } => {
             let list = ideas(a)
@@ -489,9 +509,12 @@ priv fn save_draft(mut a: App) {
 priv fn remove(mut a: App, uid: u32) {
     let .Some(i) = a.find(uid) else { return }
     let t = a.items[i].title()
+    let was = a.items[i].clone()
     let _ = a.items.try_remove(i)
     save(mut a)
     a.say("Deleted \"$t\".", false)
+    a.gone = .Some(Gone { item: was, at: i })
+    a.toast_until = a.now + 9_000_000_000u64
 }
 
 // ---- keys ----

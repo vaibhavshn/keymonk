@@ -1,0 +1,223 @@
+/// What your shortcuts have running: commands, Apple Shortcuts, and the one that keeps the Mac
+/// awake. What a command prints goes to a file of its own, so the app can show its last line and a
+/// terminal can show all of it.
+namespace keymonk
+
+/// One of them, as the pages and the menu show it.
+pub struct Running {
+    pub id: u32
+    pub name: str
+    /// The command itself, or "".
+    pub detail: str = ""
+    pub kind: keymonk.actions.Kind
+    pub since: u64 = 0
+    /// The last thing it printed.
+    pub line: str = ""
+    pub stopping: bool = false
+}
+
+/// A command's output is cut back once it grows past this.
+const MOST_OUTPUT: u64 = 20_000_000
+
+/// Something that's over this soon was never worth showing.
+const SHOW_AFTER: u64 = 600_000_000u64
+
+/// How long a stopped command has to end by itself.
+const PATIENCE: u64 = 8_000_000_000u64
+
+pub fn Running.can_open(r: Running) -> bool { r.kind == keymonk.actions.Kind.RunCommand }
+
+/// The jobs worth showing.
+pub fn running_now(jobs: Vec<Job>, now: u64) -> Vec<Running> {
+    let out: Vec<Running> = []
+    for j in jobs {
+        let .Some(kind) = j.kind else { continue }
+        let quick = kind != keymonk.actions.Kind.KeepAwake && now < j.since + SHOW_AFTER
+        if quick || (j.ended && kind == keymonk.actions.Kind.KeepAwake) { continue }
+        out.push(Running { id: j.id, name: j.name.clone(), detail: if kind == keymonk.actions.Kind.RunCommand && j.name != j.label { j.label.clone() } else { "" }, kind, since: j.since, stopping: j.ended })
+    }
+    out
+}
+
+/// Whether two lists show the same things, leaving out the lines that were printed.
+pub fn same_running(a: Vec<Running>, b: Vec<Running>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i].id != b[i].id || a[i].stopping != b[i].stopping { return false } }
+    true
+}
+
+/// Whether this shortcut's own command is running.
+pub fn App.runs(a: App, act: keymonk.actions.Action) -> bool {
+    for r in a.running {
+        if r.kind != act.kind { continue }
+        if r.kind == keymonk.actions.Kind.KeepAwake || r.name == act.value.trim() || r.detail == act.value.trim() { return true }
+    }
+    false
+}
+
+/// "a few seconds", "4 min", "2 h 5 min".
+pub fn lasting(since: u64, now: u64) -> str {
+    let s = if now > since { (now - since) / 1_000_000_000u64 } else { 0 }
+    if s < 10 { return "a few seconds" }
+    if s < 60 { return "${s / 10 * 10} seconds" }
+    let m = s / 60
+    if m < 60 { return "$m min" }
+    if m % 60 == 0 { "${m / 60} h" } else { "${m / 60} h ${m % 60} min" }
+}
+
+/// The last thing in a command's output that isn't blank or a control code.
+pub fn last_printed(log: str) -> str needs { std.sys.Fs } {
+    if log.is_empty() { return "" }
+    let len = match try std.sys.Fs.stat(log) { .Ok(s) => s.len, .Err(_) => return "" }
+    let tail = read_tail(log, len)
+    let out = ""
+    for l in tail.lines() { let t = plain(l); if !t.is_empty() { out = t } }
+    short(out, 200)
+}
+
+priv fn read_tail(log: str, len: u64) -> str needs { std.sys.Fs } {
+    let got: Result<str, std.sys.IoError> = try tail_of(log, len)
+    match move got { .Ok(s) => s, .Err(_) => "" }
+}
+
+priv fn tail_of(log: str, len: u64) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(log, .Read)?
+    let into = std.bytes.Bytes.new()
+    let from: u64 = if len > 8192 { len - 8192 } else { 0 }
+    let _ = try std.sys.Fs.read_at(fd, from, 8192, mut into)
+    std.sys.Fs.close(move fd)?
+    std.text.from_utf8_lossy(into.view_of())
+}
+
+/// A line without colours, cursor moves and other codes meant for a terminal.
+pub fn plain(s: str) -> str {
+    let out = std.text.Builder.new()
+    let state: u8 = 0u8
+    for ch in s.chars() {
+        if state == 1u8 { state = if ch == 0x5Bu32 { 2u8 } else if ch == 0x5Du32 { 3u8 } else { 0u8 }; continue }
+        if state == 2u8 { if ch >= 0x40u32 && ch <= 0x7Eu32 { state = 0u8 }; continue }
+        if state == 3u8 { if ch == 7u32 { state = 0u8 } else if ch == 0x1Bu32 { state = 1u8 }; continue }
+        if ch == 0x1Bu32 { state = 1u8; continue }
+        // A line drawn over again, such as a progress bar, counts as it looked last.
+        if ch == 13u32 { out.clear(); continue }
+        if ch == 9u32 { out.push_str(" "); continue }
+        if ch < 32u32 || ch == 127u32 { continue }
+        out.push_char(ch)
+    }
+    out.finish().trim().clone()
+}
+
+/// Keeps a command that prints all day from filling the disk.
+pub fn trim_output(jobs: Vec<Job>) needs { std.sys.Fs } {
+    for j in jobs {
+        if j.log.is_empty() { continue }
+        let big = match try std.sys.Fs.stat(j.log) { .Ok(s) => s.len > MOST_OUTPUT, .Err(_) => false }
+        if big { let _ = try cut_back(j.log) }
+    }
+}
+
+priv fn cut_back(log: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(log, .ReadWrite)?
+    let _ = try std.sys.Fs.truncate(fd, 0)
+    std.sys.Fs.close(move fd)?
+}
+
+// ---- stopping ----
+
+/// Asks a job to end, with everything it started. `finish_off` is for one that didn't listen.
+pub fn stop_job(mut jobs: Vec<Job>, i: u64, now: u64, finish_off: bool) needs { std.sys.Process, std.sys.Clock } {
+    if i >= jobs.len() { return }
+    let pid = jobs[i].child.pid()
+    if !jobs[i].ended { jobs[i].ended = true; jobs[i].stop_at = now }
+    let sig = if finish_off { "-KILL" } else { "-TERM" }
+    // Every command leads a group of its own, and the minus means all of it.
+    let _ = start(mut jobs, keymonk.actions.Step.Run { program: "/bin/kill", args: [sig, "--", "-$pid"], folder: "", label: "", controls: "" }, false)
+    let n = jobs.len() - 1
+    if n > i { jobs[n].ended = true }
+}
+
+/// Ends for good what was asked to stop and didn't.
+pub fn finish_stopping(mut jobs: Vec<Job>, now: u64) needs { std.sys.Process, std.sys.Clock } {
+    for i in 0..jobs.len() {
+        if jobs[i].kind.is_some() && jobs[i].stop_at > 0 && now > jobs[i].stop_at + PATIENCE { jobs[i].stop_at = now; stop_job(mut jobs, i, now, true) }
+    }
+}
+
+// ---- terminals ----
+
+@derive(Copy, Eq)
+priv enum Way {
+    /// Opening a script in it runs the script in a new window.
+    Opens
+    /// It takes the script as an argument.
+    Args
+    /// Through the command-line tool inside the app.
+    Rex
+}
+
+pub struct Terminal { pub name: str, pub path: str, priv way: Way = .Opens, priv args: Vec<str> = [] }
+
+const KNOWN: [str; 6] = ["com.apple.Terminal", "com.mitchellh.ghostty", "com.googlecode.iterm2", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm"]
+
+/// The terminals on this Mac that Keymonk knows how to open a command in, Apple's own first.
+pub fn terminals(apps: Vec<AppEntry>) -> Vec<Terminal> {
+    let out: Vec<Terminal> = []
+    for id in KNOWN {
+        for x in apps {
+            if x.id != id { continue }
+            let (way, args): (Way, Vec<str>) = match id { "net.kovidgoyal.kitty" => (Way.Args, []), "org.alacritty" => (Way.Args, ["-e"]), "com.github.wez.wezterm" => (Way.Args, ["start", "--"]), _ => (Way.Opens, []) }
+            out.push(Terminal { name: x.name.clone(), path: x.path.clone(), way, args })
+            break
+        }
+    }
+    for x in apps { if x.name == "Rex" && x.path.ends_with("/Rex.app") { out.push(Terminal { name: x.name.clone(), path: x.path.clone(), way: .Rex }); break } }
+    out
+}
+
+/// The one to use: what was chosen, or Apple's own when that's gone.
+pub fn App.terminal(a: App) -> str {
+    let list = terminals(a.apps)
+    for x in list { if x.name == a.set.terminal { return x.name.clone() } }
+    if list.is_empty() { "Terminal" } else { list[0].name.clone() }
+}
+
+/// The script a terminal runs to show a command that's already running. The command itself stays
+/// where it is: closing the window leaves it alone, and Control C stops it.
+pub fn viewer(name: str, log: str, pid: u32) -> str {
+    let title = quoted(short(plain(name), 80))
+    """
+#!/bin/sh
+# Made by Keymonk to show a running command.
+log=${quoted(log)}
+clear
+printf '\\033]0;%s\\007' $title
+printf '\\033[1m%s\\033[0m\\n' $title
+printf '\\033[2mControl C stops this command. Closing the window leaves it running.\\033[0m\\n\\n'
+trap '/bin/kill -TERM -- -$pid 2>/dev/null' INT
+tail -n +1 -f "$$log" 2>/dev/null &
+show=$$!
+trap '/bin/kill $$show 2>/dev/null' EXIT
+trap 'exit 0' HUP TERM
+while /bin/kill -0 $pid 2>/dev/null; do sleep 0.5; done
+sleep 0.3
+printf '\\n\\033[2mThe command has ended.\\033[0m\\n'
+
+"""
+}
+
+/// Text as one word for a shell, whatever is in it.
+pub fn quoted(s: str) -> str { "'${s.replace("'", "'\\''")}'" }
+
+/// The program that opens `script` in a terminal.
+pub fn open_in(x: Terminal, script: str) -> keymonk.actions.Step {
+    let args: Vec<str> = match x.way {
+        .Opens => ["-a", x.path.clone(), script.clone()],
+        .Args => { let l: Vec<str> = ["-n", "-a", x.path.clone(), "--args"]; for w in x.args { l.push(w.clone()) }; l.push(script.clone()); l }
+        .Rex => {
+            // Rex takes commands through its own tool, which needs the app to be up first.
+            let ask = "open -a \"$$1\" || exit 1; n=0; while [ $$n -lt 20 ]; do why=$$(\"$$1/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex\" run --label Keymonk -- \"$$2\" 2>&1) && exit 0; n=$$((n+1)); sleep 0.5; done; echo \"$$why\" >&2; exit 1"
+            return keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", ask, "keymonk", x.path.clone(), script.clone()], folder: "", label: "Open in ${x.name}", controls: "" }
+        }
+    }
+    keymonk.actions.Step.Run { program: "/usr/bin/open", args, folder: "", label: "Open in ${x.name}", controls: "" }
+}

@@ -124,8 +124,7 @@ priv fn edit_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         }
         if !fresh {
             v.row("del", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
-                if a.sure { button(t, mut v, "yes", "Delete shortcut", "trash-2", Look.Danger, Msg.Delete); tx(mut v, "q", "This can't be undone.", c(t.dim), 11.5, ui.FACE_REGULAR) }
-                else { button(t, mut v, "ask", "Delete", "trash-2", Look.Plain, Msg.AskDelete) }
+                button(t, mut v, "yes", "Delete shortcut", "trash-2", Look.Plain, Msg.Delete)
             }
         }
     }
@@ -336,7 +335,7 @@ priv fn permissions_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
             }
             hairline(t, mut v, "l3")
-            perm_row(t, mut v, "net", "globe", "The internet", if a.set.updates { "Only for updates" } else { "Never used" }, t.good, if a.set.updates { "Once a day Keymonk asks GitHub for a new version of itself, and sends nothing about you or your shortcuts. You can turn that off in Settings." } else { "Keymonk makes no connections of its own. A link opens in your browser, and a command does whatever you wrote." }, w - 2.0) { mut _v => }
+            perm_row(t, mut v, "net", "globe", "The internet", if a.set.updates { "Only for updates" } else { "Never used" }, t.good, if a.set.updates { "Once a day Keymonk checks for a new version of itself, and sends nothing about you or your shortcuts. You can turn that off in Settings." } else { "Keymonk makes no connections of its own. A link opens in your browser, and a command does whatever you wrote." }, w - 2.0) { mut _v => }
         }
     }
 }
@@ -373,6 +372,17 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             set_row(t, mut v, "icon", "Show in the menu bar", if a.set.menu_bar { "Click it for this window, right click for a menu." } else { "Hidden. Shortcuts still work. Open Keymonk again to get this window." }, iw, 40.0) { mut v => toggle(t, mut v, "s", "Show in the menu bar", a.set.menu_bar, Msg.Icon) }
             hairline(t, mut v, "l2")
             set_row(t, mut v, "look", "Appearance", "", iw, 190.0) { mut v => look_choice(a, t, mut v) }
+            let kinds = terminals(a.apps)
+            if kinds.len() > 1 {
+                hairline(t, mut v, "l4")
+                let side = std.num.min(iw * 0.6, 78.0 * std.num.min(kinds.len(), 5).to_f32() + 4.0)
+                set_row(t, mut v, "term", "Terminal", "Shows a command that's running.", iw, side) { mut v =>
+                    let names: Vec<str> = []
+                    for x in kinds { if names.len() < 5 { names.push(x.name.clone()) } }
+                    let now = a.terminal()
+                    choice(t, mut v, "terms", names, now, side, { n => Msg.Terminal { name: n.clone() } })
+                }
+            }
             hairline(t, mut v, "l3")
             set_row(t, mut v, "pause", "Pause and resume with", if a.rec == Rec.Pause && a.rec_hint { REC_HINT.clone() } else if a.rec == Rec.Pause && !a.rec_note.is_empty() { a.rec_note.clone() } else { "Turns every other shortcut off until you press it again." }, iw, 200.0) { mut v =>
                 recorder(a, t, mut v, "r", .Pause, match a.set.pause { .Some(k) => k.caps(), .None => [] }, "Click to set", "Press the keys", 200.0, false, true)
@@ -395,7 +405,7 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         heading(t, mut v, "h3", "Updates")
         panel(t, mut v, "updates") { mut v =>
             let able = a.news.stage != keymonk.updates.Stage.Unavailable
-            set_row(t, mut v, "auto", "Keep Keymonk up to date", "Looks on GitHub once a day, and downloads a new version for you. Nothing installs until you say so.", iw, 40.0) { mut v => toggle(t, mut v, "s", "Keep Keymonk up to date", a.set.updates, Msg.Updates) }
+            set_row(t, mut v, "auto", "Keep Keymonk up to date", "Checks once a day, and downloads a new version for you. Nothing installs until you say so.", iw, 40.0) { mut v => toggle(t, mut v, "s", "Keep Keymonk up to date", a.set.updates, Msg.Updates) }
             hairline(t, mut v, "l1")
             let side: f32 = if !able { 0.0 } else if a.news.waiting() { 130.0 } else { 100.0 }
             set_row(t, mut v, "now", "Keymonk $VERSION", update_words(a), iw, side) { mut v =>
@@ -426,17 +436,21 @@ priv fn update_words(a: App) -> str {
 pub fn short_path(p: str, home: str) -> str { if !home.is_empty() && p.starts_with("$home/") { "~${p[home.len()..p.len()]}" } else { p.clone() } }
 
 priv fn look_choice(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let now = match a.set.look { .System => "Auto", .Light => "Light", .Dark => "Dark" }
+    choice(t, mut v, "look", ["Auto", "Light", "Dark"], now, 190.0, { n => Msg.Look { look: match n { "Light" => keymonk.store.Look.Light, "Dark" => keymonk.store.Look.Dark, _ => keymonk.store.Look.System } } })
+}
+
+/// A row of names of which one is chosen.
+priv fn choice(t: Theme, mut v: ui.View<Msg>, key: str, names: Vec<str>, now: str, w: f32, pick: (str) -> Msg) {
     let st = v.style(ui.Style { bg: .Some(ov(t, 0.06)), radius: 8.0 })
-    v.row("look", ui.Box { w: px(190.0), h: px(24.0), align: .Center, style: st, pad: ui.Insets.all(2.0) }) { mut v =>
-        let i: u64 = 0
-        for (look, name) in [(keymonk.store.Look.System, "Auto"), (keymonk.store.Look.Light, "Light"), (keymonk.store.Look.Dark, "Dark")] {
-            let here = a.set.look == look
+    v.row(key, ui.Box { w: px(w), h: px(24.0), align: .Center, style: st, pad: ui.Insets.all(2.0) }) { mut v =>
+        for i in 0..names.len() {
+            let here = names[i] == now
             let s = v.style(ui.Style {
                 radius: 5.0, bg: .Some(if here { if t.dark { mix(t.raised, t.text, 0.12) } else { c(0xFFFFFFu32) } } else { ui.Color.clear() }),
                 shadow_blur: if here { 2.0 } else { 0.0 }, shadow_dy: if here { 1.0 } else { 0.0 }, shadow_alpha: if here { 0.14 } else { 0.0 },
             })
-            v.row_at("l", i, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: s }) { mut v => v.on_click(Msg.Look { look }); tx(mut v, "t", name, if here { c(t.text) } else { c(t.dim) }, 11.5, ui.FACE_MEDIUM) }
-            i += 1
+            v.row_at("l", i, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: s }) { mut v => v.on_click(pick(names[i].clone())); tx(mut v, "t", names[i], if here { c(t.text) } else { c(t.dim) }, 11.5, ui.FACE_MEDIUM) }
         }
     }
 }
@@ -549,3 +563,37 @@ pub fn draw_hud(a: App, mut v: ui.View<Msg>) {
 
 pub const HUD_W: f32 = 440.0
 pub const HUD_H: f32 = 96.0
+
+// ---- what's running ----
+
+priv fn running_page(a: App, t: Theme, mut v: ui.View<Msg>) {
+    head(a, t, mut v, "Running", false, 0.0) { mut _v => }
+    body(a, mut v, "running", 620.0, 10.0) { mut v, w =>
+        if a.running.is_empty() { para(mut v, "none", "Nothing is running. Commands your shortcuts start show up here until they finish.", c(t.dim), FONT, ui.FACE_REGULAR, w); return }
+        let term = a.terminal()
+        panel(t, mut v, "list") { mut v =>
+            for i in 0..a.running.len() {
+                let r = a.running[i]
+                if i > 0 { hairline(t, mut v, "h$i") }
+                v.row_at("r", r.id.to_u64(), ui.Box { w: .Fill, align: .Center, gap: 12.0, pad: ui.Insets { left: 14.0, right: 12.0, top: 10.0, bottom: 10.0 } }) { mut v =>
+                    tile(t, mut v, "f", r.kind, 24.0, r.stopping)
+                    let open = "Open in $term"
+                    let side = 76.0 + if r.can_open() && !r.stopping { v.measure_text(open, font(12.0, ui.FACE_MEDIUM)).ceil() + 30.0 } else { 0.0 }
+                    let room = std.num.max(60.0, w - 2.0 - 26.0 - 24.0 - 24.0 - side)
+                    v.col("t", ui.Box { w: px(room), gap: 2.0 }) { mut v =>
+                        txf(mut v, "n", r.name, c(if r.stopping { t.dim } else { t.text }), FONT, ui.FACE_MEDIUM, room)
+                        let time = if r.stopping { "Stopping" } else { "Running for ${lasting(r.since, a.now)}" }
+                        txf(mut v, "d", if r.detail.is_empty() { time } else { "$time \u{00B7} ${r.detail}" }, c(t.dim), 11.0, ui.FACE_REGULAR, room)
+                        if !r.line.is_empty() { txf(mut v, "l", r.line, c(t.faint), 10.5, ui.FACE_MONO, room) }
+                    }
+                    v.row("b", ui.Box { w: px(side), align: .Center, justify: .End, gap: 8.0 }) { mut v =>
+                        if !r.stopping {
+                            if r.can_open() { button(t, mut v, "o", open, "", Look.Plain, Msg.OpenRunning { id: r.id }) }
+                            button(t, mut v, "s", "Stop", "", Look.Plain, Msg.Stop { id: r.id })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

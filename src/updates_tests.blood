@@ -33,7 +33,7 @@ test "Keymonk only updates where it can" {
 
 // ---- a whole update, from a folder instead of GitHub ----
 
-priv fn sh(cmd: str) -> bool needs { std.sys.Process, std.sys.Clock } {
+priv fn sh(cmd: str) -> bool needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
     let jobs: Vec<keymonk.Job> = []
     let _ = keymonk.start(mut jobs, keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", cmd.clone()], folder: "", label: "sh", controls: "" }, false)
     let rx = std.bytes.Bytes.new()
@@ -134,7 +134,7 @@ test "nothing newer, nothing there, and damaged downloads all leave the app alon
         let gone = updater(Source { feed: "file://$root/feed/none", downloads: "file://$root/feed/", protocol: "=file" }, app, "$root/cache")
         gone.look(mut n, 1, true)
         finish(mut gone, mut n)
-        assert n.stage == Stage.Failed && n.why.contains("GitHub")
+        assert n.stage == Stage.Failed && n.why.contains("check for updates")
         // The daily look keeps the same failure to itself.
         gone.look(mut n, 1, false)
         finish(mut gone, mut n)

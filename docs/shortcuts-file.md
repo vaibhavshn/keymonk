@@ -16,6 +16,7 @@ pause = "none"
 appearance = "system"   # or "light", "dark"
 menu_bar = true
 updates = true
+terminal = "Ghostty"     # where running commands open; leave it out for Terminal
 
 [[shortcut]]
 keys = "ctrl+alt+w"

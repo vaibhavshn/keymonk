@@ -11,6 +11,14 @@ pub struct Job {
     /// When it started, and whether Keymonk ended it itself, which is no failure.
     pub since: u64 = 0
     pub ended: bool = false
+    /// What the pages and the menu show it as. None for the small helpers nobody needs to see.
+    pub kind: Option<keymonk.actions.Kind> = .None
+    pub id: u32 = 0u32
+    pub name: str = ""
+    /// When it was asked to stop, or 0.
+    pub stop_at: u64 = 0
+    /// The file with everything it printed, or "".
+    pub log: str = ""
     /// The end of what it wrote to its error output.
     pub err: std.bytes.Bytes
 }
@@ -28,14 +36,19 @@ pub struct Waiting {
 pub const MAX_JOBS: u64 = 40
 
 /// Starts a program with no shell in between. Answers why it couldn't, or "".
-pub fn start(mut jobs: Vec<Job>, step: keymonk.actions.Step, command: bool) -> str needs { std.sys.Process, std.sys.Clock } {
+pub fn start(mut jobs: Vec<Job>, step: keymonk.actions.Step, command: bool) -> str needs { std.sys.Process, std.sys.Clock } { start_with(mut jobs, step, command, "") }
+
+/// The same, with what it prints going to the file `log`.
+pub fn start_with(mut jobs: Vec<Job>, step: keymonk.actions.Step, command: bool, log: str) -> str needs { std.sys.Process, std.sys.Clock } {
     let .Run { program, args, folder, label, controls } = step else { return "" }
     if jobs.len() >= MAX_JOBS { return "Too many commands are still running." }
     let cmd = std.sys.command(program)
     for x in args { std.sys.arg(mut cmd, x) }
     if !folder.is_empty() { std.sys.in_dir(mut cmd, folder) }
-    match move try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: true, reset_sigpipe: true }) {
-        .Ok(child) => { jobs.push(Job { since: std.sys.Clock.now(), child: move child, label: label.clone(), controls: controls.clone(), command, err: std.bytes.Bytes.new() }); "" }
+    let out: std.sys.Stream = if log.is_empty() { .Null } else { .File { path: log.clone(), append: true } }
+    let err: std.sys.Stream = if log.is_empty() { .Capture } else { .MergeStdout }
+    match move try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: out, stderr: err, own_group: true, reset_sigpipe: true }) {
+        .Ok(child) => { jobs.push(Job { since: std.sys.Clock.now(), child: move child, label: label.clone(), controls: controls.clone(), command, log: log.clone(), err: std.bytes.Bytes.new() }); "" }
         .Err(_) => if folder.is_empty() { "Couldn't start ${keymonk.actions.last_part(program)}." } else { "Couldn't run it in $folder. Check that the folder exists." },
     }
 }
@@ -49,19 +62,19 @@ pub fn nap(jobs: Vec<Job>, now: u64) -> u64 {
 }
 
 /// Collects programs that finished. Answers a message for each one that failed.
-pub fn collect(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes) -> Vec<str> needs { std.sys.Process } {
+pub fn collect(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
     let out: Vec<str> = []
     let i: u64 = 0
     while i < jobs.len() {
-        let over = read_err(mut jobs[i], mut rx)
+        if jobs[i].log.is_empty() { let _ = read_err(mut jobs[i], mut rx) }
         let gone: Option<std.sys.Exit> = match try jobs[i].child.try_wait() { .Ok(e) => e, .Err(_) => .Some(std.sys.Exit.Unknown) }
-        let _ = over
         let .Some(e) = gone else { i += 1; continue }
-        let _ = read_err(mut jobs[i], mut rx)
+        if jobs[i].log.is_empty() { let _ = read_err(mut jobs[i], mut rx) }
         if jobs.try_remove(i) is .Some(j) {
-            let Job { child, label, controls, command, err, ended, .. } = move j
+            let Job { child, label, controls, command, err, ended, log, .. } = move j
             let _ = try std.sys.IoChild.wait(move child)
-            let said = failure(e, label, controls, command, std.text.from_utf8_lossy(err.view_of()))
+            let said = failure(e, label, controls, command, if log.is_empty() { std.text.from_utf8_lossy(err.view_of()) } else { last_printed(log) })
+            if !log.is_empty() { let _ = try std.sys.Fs.remove(log); let _ = try std.sys.Fs.remove("$log.command") }
             if !said.is_empty() && !ended { out.push(said) }
         } else { i += 1 }
     }
@@ -98,6 +111,8 @@ priv fn read_err(mut j: Job, mut rx: std.bytes.Bytes) -> bool {
 pub fn failure(e: std.sys.Exit, label: str, controls: str, command: bool, err: str) -> str {
     let code: u8 = match e { .Code { code } => code, .Signal { .. } => 1u8, .Unknown => 0u8 }
     if code == 0u8 { return "" }
+    // Stopped from a terminal, or by the person some other way, is no failure.
+    if command && (code == 130u8 || code == 143u8 || (match e { .Signal { number } => number == 2u8 || number == 15u8, _ => false })) { return "" }
     if !controls.is_empty() && (err.contains("-1743") || err.contains("Not authorized")) {
         return "macOS didn't let Keymonk control $controls. Allow it in Permissions, under Automation."
     }

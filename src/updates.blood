@@ -183,9 +183,9 @@ pub fn Updater.tick(mut u: Updater, mut n: News, now: u64, on: bool, current: st
     match u.step {
         .Rest => {}
         .Ask => {
-            if !ok { u.fail(mut n, "Couldn't find a release on GitHub. Check your connection, or try later."); return true }
+            if !ok { u.fail(mut n, "Couldn't check for updates. Check your connection, or try later."); return true }
             let r = read_release(std.sys.Fs.read_text("${u.dir}/release.json") ?? "", u.from.downloads)
-            let .Some(r2) = r else { u.fail(mut n, "GitHub's answer didn't make sense, so nothing was downloaded."); return true }
+            let .Some(r2) = r else { u.fail(mut n, "The answer about updates didn't make sense, so nothing was downloaded."); return true }
             if !newer(r2.version, current) {
                 u.step = .Rest
                 u.asked = false

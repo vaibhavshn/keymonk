@@ -1,0 +1,163 @@
+namespace keymonk
+
+priv fn command(mut jobs: Vec<Job>, text: str, log: str) needs { std.sys.Process, std.sys.Clock } {
+    let step = keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", text.clone()], folder: "", label: text.clone(), controls: "" }
+    assert start_with(mut jobs, step, true, log).is_empty()
+    let i = jobs.len() - 1
+    jobs[i].kind = .Some(.RunCommand)
+    jobs[i].id = 7u32
+    jobs[i].name = "Build"
+}
+
+priv fn wait_until(log: str, words: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..200u64 {
+        if last_printed(log).contains(words) { return true }
+        std.sys.Clock.sleep(std.time.millis(20i64))
+    }
+    false
+}
+
+priv fn drain_jobs(mut jobs: Vec<Job>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let rx = std.bytes.Bytes.new()
+    let out: Vec<str> = []
+    for _ in 0..300u64 {
+        for s in collect(mut jobs, mut rx) { out.push(s.clone()) }
+        if jobs.is_empty() { break }
+        std.sys.Clock.sleep(std.time.millis(20i64))
+    }
+    out
+}
+
+test "a command's output can be seen while it runs, and stopping ends everything it started" {
+    provide { std.sys.Host } {
+        let log = "/tmp/keymonk-run-${std.sys.Process.pid()}-a"
+        let jobs: Vec<Job> = []
+        // The inner sleep is a program of its own, which must end too.
+        command(mut jobs, "echo one; echo two >&2; sleep 41.7 & sleep 41.8; echo never", log)
+        assert wait_until(log, "two")
+        let now = std.sys.Clock.now()
+        assert running_now(jobs, jobs[0].since).is_empty()
+        let list = running_now(jobs, now + 1_000_000_000u64)
+        assert list.len() == 1 && list[0].id == 7u32 && list[0].name == "Build" && list[0].can_open() && !list[0].stopping
+        stop_job(mut jobs, 0, now, false)
+        assert running_now(jobs, now + 1_000_000_000u64)[0].stopping
+        // Stopping on purpose is no failure, and the output goes with the command.
+        assert drain_jobs(mut jobs).is_empty()
+        assert jobs.is_empty() && !(std.sys.Fs.exists(log) ?? true)
+        let look: Vec<Job> = []
+        let left = keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", "sleep 0.2; ! ps -eo args | grep -q '^sleep 41[.]'"], folder: "", label: "left", controls: "" }
+        assert start(mut look, left, true).is_empty()
+        assert drain_jobs(mut look).is_empty()
+        let_go(move look)
+        let_go(move jobs)
+    }
+}
+
+test "a command that ignores being asked is ended for good" {
+    provide { std.sys.Host } {
+        let log = "/tmp/keymonk-run-${std.sys.Process.pid()}-b"
+        let jobs: Vec<Job> = []
+        command(mut jobs, "trap '' TERM; echo ready; while true; do sleep 0.1; done", log)
+        assert wait_until(log, "ready")
+        let now = std.sys.Clock.now()
+        stop_job(mut jobs, 0, now, false)
+        std.sys.Clock.sleep(std.time.millis(200i64))
+        finish_stopping(mut jobs, now + 1)
+        let rx = std.bytes.Bytes.new()
+        let _ = collect(mut jobs, mut rx)
+        assert !jobs.is_empty()
+        finish_stopping(mut jobs, now + 60_000_000_000u64)
+        assert drain_jobs(mut jobs).is_empty() && jobs.is_empty()
+        let_go(move jobs)
+    }
+}
+
+test "a failing command still says why, from its output" {
+    provide { std.sys.Host } {
+        let log = "/tmp/keymonk-run-${std.sys.Process.pid()}-c"
+        let jobs: Vec<Job> = []
+        command(mut jobs, "echo starting; echo '\\033[31mno such service\\033[0m' >&2; exit 4", log)
+        let said = drain_jobs(mut jobs)
+        assert said.len() == 1 && said[0].contains("no such service") && !said[0].contains("\u{1B}")
+        let_go(move jobs)
+    }
+}
+
+test "the script for a terminal shows the output and ends with the command, whatever its name" {
+    provide { std.sys.Host } {
+        let log = "/tmp/keymonk-run-${std.sys.Process.pid()}-d"
+        let jobs: Vec<Job> = []
+        command(mut jobs, "echo first; sleep 1; echo last", log)
+        assert wait_until(log, "first")
+        let odd = "it's $$(touch /tmp/keymonk-bad) `x` \"q\" %s \\n"
+        let text = viewer(odd, log, jobs[0].child.pid())
+        let seen: Vec<Job> = []
+        let out = "$log-seen"
+        assert start_with(mut seen, keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", text], folder: "", label: "v", controls: "" }, false, out).is_empty()
+        std.sys.Clock.sleep(std.time.millis(600i64))
+        let rx = std.bytes.Bytes.new()
+        for _ in 0..200u64 { let _ = collect(mut jobs, mut rx); if (std.sys.Fs.read_text(out) ?? "").contains("has ended") { break }; std.sys.Clock.sleep(std.time.millis(20i64)) }
+        let shown = std.sys.Fs.read_text(out) ?? ""
+        assert shown.contains("first") && shown.contains("last") && shown.contains("has ended") && shown.contains("it's $$(touch")
+        assert !(std.sys.Fs.exists("/tmp/keymonk-bad") ?? true)
+        let _ = drain_jobs(mut seen)
+        let _ = drain_jobs(mut jobs)
+        let_go(move seen)
+        let_go(move jobs)
+    }
+}
+
+test "output reads as plain text" {
+    assert plain("\u{1B}[1;32mok\u{1B}[0m done") == "ok done"
+    assert plain("10%\r55%\r100%") == "100%"
+    assert plain("\u{1B}]0;title\u{7}hello\u{0}") == "hello"
+    assert plain("a\tb  ") == "a b"
+}
+
+test "times read the way people say them" {
+    let s: u64 = 1_000_000_000u64
+    assert lasting(0, 3 * s) == "a few seconds" && lasting(0, 47 * s) == "40 seconds"
+    assert lasting(0, 60 * s) == "1 min" && lasting(0, 3600 * s) == "1 h" && lasting(0, 3960 * s) == "1 h 6 min"
+    assert lasting(5 * s, 0) == "a few seconds"
+}
+
+test "terminals are offered only when they're here, and the choice falls back to Apple's" {
+    let a = demo_full()
+    a.apps = [
+        AppEntry { name: "Rex", id: "x.y", path: "/Applications/Rex.app" },
+        AppEntry { name: "Ghostty", id: "com.mitchellh.ghostty", path: "/Applications/Ghostty.app" },
+        AppEntry { name: "Terminal", id: "com.apple.Terminal", path: "/System/Applications/Utilities/Terminal.app" },
+        AppEntry { name: "Notes", id: "com.apple.Notes", path: "/System/Applications/Notes.app" },
+    ]
+    let list = terminals(a.apps)
+    assert list.len() == 3 && list[0].name == "Terminal" && list[1].name == "Ghostty" && list[2].name == "Rex"
+    assert a.terminal() == "Terminal"
+    update(mut a, Msg.Terminal { name: "Ghostty" })
+    assert a.terminal() == "Ghostty"
+    a.apps.clear()
+    assert a.terminal() == "Terminal"
+    let text = keymonk.store.write(a.set, [])
+    let back = match keymonk.store.parse(text) { .Ok { file } => file.settings.terminal.clone(), .Broken { .. } => "" }
+    assert back == "Ghostty"
+}
+
+test "a deleted shortcut comes back where it was" {
+    let a = demo_full()
+    let uid = a.items[3].uid
+    let n = a.items.len()
+    update(mut a, Msg.Remove { uid })
+    assert a.items.len() == n - 1 && a.find(uid).is_none() && a.gone.is_some()
+    update(mut a, Msg.Undo)
+    assert a.items.len() == n && a.items[3].uid == uid && a.gone.is_none()
+    // Once something else has been said, Undo no longer offers a stale one.
+    update(mut a, Msg.Remove { uid })
+    a.say("Copied.", false)
+    update(mut a, Msg.Undo)
+    assert a.items.len() == n - 1
+}
+
+test "the row of a running shortcut knows it" {
+    let a = demo("running")
+    assert a.runs(a.items[5].action)
+    assert !a.runs(a.items[0].action)
+}

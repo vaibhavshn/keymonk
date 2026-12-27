@@ -25,13 +25,13 @@ test "draws first launch and every page of it" {
     for v in ["first", "first-light"] { draws(v) }
 }
 
-test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "update", "update-light", "toast", "badtoast"] { draws(v) } }
+test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "removed", "runlist", "update", "update-light", "toast", "badtoast"] { draws(v) } }
 
-test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "perm", "settings", "updating", "byhand", "nofeed"] { draws(v) } }
+test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws every page beside the glass sidebar" {
     for v in ["glass", "glass-light", "wide", "wide-light"] { draws(v) }
-    for p in [Page.List, Page.Leader, Page.Review, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
+    for p in [Page.List, Page.Leader, Page.Review, Page.Running, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
         let a = demo_full()
         a.glass = true
         a.page = p
@@ -76,7 +76,7 @@ test "draws the editor in every state" { for v in ["new", "apps", "record", "hol
 test "draws the leader panel" { for v in ["sheet", "sheetsearch", "sheetnote", "sheet-light"] { draws(v) } }
 
 test "draws every page with nothing in it" {
-    for p in [Page.List, Page.Leader, Page.Review, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
+    for p in [Page.List, Page.Leader, Page.Review, Page.Running, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
         let a = demo_empty()
         a.apps.clear()
         a.page = p

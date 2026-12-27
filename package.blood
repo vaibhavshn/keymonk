@@ -41,6 +41,8 @@ Package {
             "setView:", "view", "sidebarWithViewController:", "splitViewItemWithViewController:", "addSplitViewItem:",
             "setMinimumThickness:", "setMaximumThickness:", "setCanCollapse:", "layoutSubtreeIfNeeded", "isKindOfClass:",
             "superview", "convertRect:toView:",
+            // What's running, in the menu.
+            "removeItem:", "insertItem:atIndex:", "sectionHeaderWithTitle:", "setSubmenu:",
             // Clicks on the menu bar icon, its menu, and coming to the front.
             "timestamp", "NSEvent", "pressedMouseButtons", "mouseLocation", "NSProcessInfo", "processInfo", "systemUptime",
             "window", "frame", "popUpMenuPositioningItem:atLocation:inView:", "isMiniaturized", "deminiaturize:",

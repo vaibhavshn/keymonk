@@ -23,6 +23,7 @@ pub fn main() -> u8 {
 }
 
 const UPDATE_DIR: str = "app.keymonk.Keymonk.update"
+const OUTPUT_DIR: str = "app.keymonk.Keymonk.running"
 
 pub const HELP: str = """
 Keymonk: your own keyboard shortcuts for opening apps and doing things on a Mac.
@@ -67,6 +68,8 @@ pub struct Desk {
     pub front_until: u64 = 0
     /// "Check for Updates" was chosen in the menu, so say how it went.
     pub tell: bool = false
+    /// The number for the next thing that runs.
+    pub next_run: u32 = 1u32
 }
 
 pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Objc, keymonk.mac.Callbacks } {
@@ -151,6 +154,8 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     let ime: buf<u8> = std.buf.filled<u8>(1024, 0u8)
     let rx = std.bytes.Bytes.with_capacity(8192)
     let live_box = std.hot.box_new<Vec<Parked>>(Vec.with_capacity<Parked>(1u64))
+    // Output left over from commands of an earlier run.
+    let _ = try std.sys.Fs.remove_tree(output_dir(home))
     let last_look: u64 = a.now
     while !a.quit {
         // Nothing to animate or wait for means Keymonk sleeps until macOS has something for it.
@@ -189,6 +194,8 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             last_look = a.now
             notice_edits(mut a, mut desk)
             if desk.shown { refresh_state(mut a) }
+            trim_output(desk.jobs)
+            if desk.shown && a.page == Page.Running { read_lines(mut a, desk); a.dirty = true }
             if a.set.look == keymonk.store.Look.System { desk.look = true }
         }
         carry_out(mut a, mut desk)
@@ -196,6 +203,8 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         for said in collect(mut desk.jobs, mut rx) { a.say(said, true) }
         press_when_ready(mut a, mut desk)
         watch_awake(mut a, desk)
+        finish_stopping(mut desk.jobs, a.now)
+        watch_running(mut a, desk)
         if desk.up.tick(mut a.news, a.now, a.set.updates, VERSION, mut rx) { offer_update(a, desk); a.dirty = true }
         if !a.toast.is_empty() && a.now > a.toast_until { a.toast = ""; a.dirty = true }
 
@@ -356,7 +365,11 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
             keymonk.mac.TAG_CHECK => { update(mut a, Msg.LookForUpdate); desk.tell = true; a.say("Checking for updates", false) }
             keymonk.mac.TAG_UPDATE => update(mut a, Msg.InstallUpdate),
             keymonk.mac.TAG_QUIT => a.quit = true,
-            _ => {}
+            tag => if tag >= keymonk.mac.TAG_RUNNING {
+                let n = (tag - keymonk.mac.TAG_RUNNING).to_u64()
+                let id = (n / 2).to_u32()
+                update(mut a, if n % 2 == 0 { Msg.Stop { id } } else { Msg.OpenRunning { id } })
+            }
         }
         a.dirty = true
         return
@@ -451,6 +464,8 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                 .Focus { id } => desk.focus = id,
                 .LookForUpdate => desk.up.look(mut a.news, a.now, true),
                 .InstallUpdate => install_update(mut a, mut desk),
+                .Stop { id } => stop_running(mut a, mut desk, id),
+                .OpenRunning { id } => open_running(mut a, mut desk, id),
                 .Quit => a.quit = true,
             }
         }
@@ -496,7 +511,7 @@ priv fn open_with(mut a: App, mut desk: Desk, args: Vec<str>, label: str) needs 
 }
 
 /// Does what a shortcut says.
-priv fn perform(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str) needs { std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press } {
+priv fn perform(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press } {
     let step = act.plan(a.home, std.sys.Env.var("SHELL") ?? "")
     let why = match step {
         .Fail { why } => "$name: $why",
@@ -505,7 +520,7 @@ priv fn perform(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: s
             start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/open", args: ["-b", id.clone()], folder: "", label: "Open $app", controls: "" }, false)
         }
         .QuitApp { id, name: app } => if keymonk.mac.each_running(id, true) { "" } else { "$app isn't running." },
-        .Run { .. } => start(mut desk.jobs, step, act.kind == keymonk.actions.Kind.RunCommand),
+        .Run { .. } => launch(mut a, mut desk, step, act.kind, name),
         .CopyText { text } => { desk.copy = .Some(text.clone()); "" }
         .Awake => toggle_awake(mut a, mut desk),
         .Press { id, name: app, keys } => {
@@ -533,8 +548,95 @@ priv fn toggle_awake(mut a: App, mut desk: Desk) -> str needs { std.sys.Process,
         }
     }
     let why = start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/caffeinate", args: ["-di", "-w", "${std.sys.Process.pid()}"], folder: "", label: AWAKE, controls: "" }, false)
-    if why.is_empty() { a.awake = true; a.say("Your Mac will stay awake. Press it again to stop.", false) }
+    if why.is_empty() { note_running(mut desk, keymonk.actions.Kind.KeepAwake, AWAKE); a.awake = true; a.say("Your Mac will stay awake. Press it again to stop.", false) }
     why
+}
+
+/// Starts what a shortcut does. A command's output goes to a file, so it can be looked at while the
+/// command runs; without a place for that file it still runs, only unseen.
+priv fn launch(mut a: App, mut desk: Desk, step: keymonk.actions.Step, kind: keymonk.actions.Kind, name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let command = kind == keymonk.actions.Kind.RunCommand
+    let log = ""
+    if command {
+        let dir = output_dir(a.home)
+        let ready = std.sys.Fs.exists(dir) ?? false
+        if !ready {
+            let _ = try std.sys.Fs.make_dir_all(if std.os.target() is .MacOs { "${a.home}/Library/Caches" } else { "${a.home}/.cache" })
+            // Only the person themselves may read what their commands print.
+            ready = (try std.sys.Fs.create_dir_mode(dir, 0o700u32)).is_ok()
+        }
+        if ready { log = "$dir/${std.sys.Process.pid()}-${desk.next_run}" }
+    }
+    let why = start_with(mut desk.jobs, step, command, log)
+    if why.is_empty() && (command || kind == keymonk.actions.Kind.RunShortcut) { note_running(mut desk, kind, name) }
+    why
+}
+
+priv fn output_dir(home: str) -> str { if std.os.target() is .MacOs { "$home/Library/Caches/$OUTPUT_DIR" } else { "$home/.cache/$OUTPUT_DIR" } }
+
+/// Marks the job that just started as one to show.
+priv fn note_running(mut desk: Desk, kind: keymonk.actions.Kind, name: str) {
+    if desk.jobs.is_empty() { return }
+    let i = desk.jobs.len() - 1
+    desk.jobs[i].kind = .Some(kind)
+    desk.jobs[i].id = desk.next_run
+    desk.jobs[i].name = name.clone()
+    desk.next_run += 1u32
+}
+
+/// Keeps the page and the menu in step with what runs.
+priv fn watch_running(mut a: App, desk: Desk) needs { std.sys.Fs, keymonk.mac.Objc } {
+    let now = running_now(desk.jobs, a.now)
+    if same_running(now, a.running) { return }
+    a.running = move now
+    read_lines(mut a, desk)
+    a.dirty = true
+    let list: Vec<keymonk.mac.Entry> = []
+    let term = a.terminal()
+    for r in a.running { if !r.stopping { list.push(keymonk.mac.Entry { id: r.id, title: short(visible(r.name), 44), open: if r.can_open() { "Open in $term" } else { "" } }) } }
+    keymonk.mac.show_running(desk.bar, list)
+}
+
+priv fn read_lines(mut a: App, desk: Desk) needs { std.sys.Fs } {
+    for i in 0..a.running.len() { for j in desk.jobs { if j.kind.is_some() && j.id == a.running[i].id { a.running[i].line = last_printed(j.log); break } } }
+}
+
+priv fn job_of(desk: Desk, id: u32) -> Option<u64> {
+    for i in 0..desk.jobs.len() { if desk.jobs[i].kind.is_some() && desk.jobs[i].id == id { return .Some(i) } }
+    .None
+}
+
+priv fn stop_running(mut a: App, mut desk: Desk, id: u32) needs { std.sys.Process, std.sys.Clock } {
+    let .Some(i) = job_of(desk, id) else { return }
+    if desk.jobs[i].kind is .Some(.KeepAwake) { let _ = toggle_awake(mut a, mut desk); return }
+    stop_job(mut desk.jobs, i, a.now, false)
+}
+
+/// Shows a running command in the person's terminal.
+priv fn open_running(mut a: App, mut desk: Desk, id: u32) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let .Some(i) = job_of(desk, id) else { a.say("That command has already ended.", false); return }
+    if desk.jobs[i].log.is_empty() { a.say("Keymonk couldn't keep what this command prints, so there is nothing to show.", true); return }
+    let want = a.terminal()
+    let script = "${desk.jobs[i].log}.command"
+    let text = viewer(desk.jobs[i].name, desk.jobs[i].log, desk.jobs[i].child.pid())
+    let made: Result<(), std.sys.IoError> = try write_script(script, text)
+    if made.is_err() { a.say("Couldn't open it in $want.", true); return }
+    for x in terminals(a.apps) {
+        if x.name != want { continue }
+        let why = start(mut desk.jobs, open_in(x, script), false)
+        if !why.is_empty() { a.say(why, true) }
+        return
+    }
+    a.say("Couldn't find $want on this Mac.", true)
+}
+
+/// A script only the person can read or run.
+priv fn write_script(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let _ = try std.sys.Fs.remove(path)
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o700u32)?
+    let data: Vec<u8> = std.bytes.of_str(text)
+    let _ = try std.sys.Fs.write_all(fd, data[0..data.len()])
+    std.sys.Fs.close(move fd)?
 }
 
 priv fn watch_awake(mut a: App, desk: Desk) {

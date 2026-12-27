@@ -84,16 +84,30 @@ pub fn demo(view: str) -> App {
         "review" => a.page = .Review,
         "perm" => a.page = .Permissions,
         "settings" => a.page = .Settings,
+        "terminals" => { a.page = .Settings; a.set.terminal = "Rex"; for (n, id) in [("Terminal", "com.apple.Terminal"), ("iTerm", "com.googlecode.iterm2"), ("Rex", "")] { a.apps.push(AppEntry { name: n.clone(), id: id.clone(), path: "/Applications/$n.app" }) } }
         "search" => a.query = "chrome",
         "nothing" => a.query = "zebra crossing",
         "broken" => a.broken = "line 14: expected `=` after key `keys`",
         "paused" => a.paused = true,
+        "removed" => update(mut a, Msg.Remove { uid: a.items[3].uid }),
+        "running" | "idle" | "runlist" => {
+            a.page = if name == "runlist" { Page.List } else { Page.Running }
+            a.now = 10_000_000_000_000u64
+            if name != "idle" {
+                a.awake = true
+                a.running = [
+                    Running { id: 1u32, name: "Start the shop's containers", detail: "docker compose up -d", kind: .RunCommand, since: a.now - 754_000_000_000u64, line: "shop-db-1  | database system is ready to accept connections" },
+                    Running { id: 2u32, name: "Keep the Mac awake", kind: .KeepAwake, since: a.now - 4_100_000_000_000u64 },
+                    Running { id: 3u32, name: "npm run build -- --watch", kind: .RunCommand, since: a.now - 31_000_000_000u64, line: "built in 1.42s", stopping: true },
+                ]
+            }
+        }
         "wide" => { a.glass = true; a.mock_glass = true; a.news = keymonk.updates.News { stage: .Ready, version: "0.5.1" } }
         "glass" => { a.glass = true; a.glass_gap = 8.0; a.mock_glass = true; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "update" => a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" },
         "updating" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "byhand" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .ByHand, version: "10.14.125" } }
-        "nofeed" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Failed, why: "Couldn't find a release on GitHub. Check your connection, or try later." } }
+        "nofeed" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Failed, why: "Couldn't check for updates. Check your connection, or try later." } }
         "toast" => a.say("Added 6 shortcuts. They're off until you turn them on.", false),
         "badtoast" => a.say("macOS didn't let Keymonk control Google Chrome. Allow it in Permissions, under Automation.", true),
         "new" => update(mut a, Msg.New),
@@ -105,7 +119,7 @@ pub fn demo(view: str) -> App {
         "profiles" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.profiles = [keymonk.browsers.Profile { key: "Default", name: "Personal" }, keymonk.browsers.Profile { key: "Profile 1", name: "Work" }, keymonk.browsers.Profile { key: "Profile 3", name: "Client demos" }]; a.pick = .Profile }
         "command" => { update(mut a, Msg.Edit { uid: a.items[5].uid }) }
         "clash" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.draft.keys = keymonk.keys.parse("cmd+t"); a.draft.action.value = "" }
-        "press" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); update(mut a, Msg.PickKind { kind: .PressKeys }); a.draft.action.value = "cmd+shift+p"; a.sure = true }
+        "press" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); update(mut a, Msg.PickKind { kind: .PressKeys }); a.draft.action.value = "cmd+shift+p" }
         "sheet" => a.sheet = Sheet { open: true },
         "sheetsearch" => a.sheet = Sheet { open: true, search: true, query: "o", at: 2 },
         "sheetnote" => a.sheet = Sheet { open: true, note: "Nothing is on Q yet." },

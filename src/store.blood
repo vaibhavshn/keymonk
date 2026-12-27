@@ -28,6 +28,8 @@ pub struct Settings {
     pub menu_bar: bool = true
     /// Whether Keymonk looks for new versions of itself.
     pub updates: bool = true
+    /// The terminal that shows a running command, by name. "" is the Mac's own.
+    pub terminal: str = ""
 }
 
 /// Control Option K: free on a standard Mac.
@@ -72,6 +74,7 @@ pub fn parse(text: str) -> Reading {
         set.look = match text_of(t, "appearance") { "light" => Look.Light, "dark" => Look.Dark, _ => Look.System }
         set.menu_bar = t.get_bool("menu_bar") ?? true
         set.updates = t.get_bool("updates") ?? true
+        set.terminal = text_of(t, "terminal")
     }
     let items: Vec<Shortcut> = []
     if root.get_array("shortcut") is .Some(list) {
@@ -132,6 +135,7 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
     line(mut out, "appearance", match set.look { .Light => "light", .Dark => "dark", .System => "system" })
     out.push_str(if set.menu_bar { "menu_bar = true\n" } else { "menu_bar = false\n" })
     out.push_str(if set.updates { "updates = true\n" } else { "updates = false\n" })
+    if !set.terminal.is_empty() { line(mut out, "terminal", set.terminal) }
     for s in items {
         out.push_str("\n[[shortcut]]\n")
         if !s.name.trim().is_empty() { line(mut out, "name", s.name.trim()) }

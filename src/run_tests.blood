@@ -1,6 +1,6 @@
 namespace keymonk
 
-priv fn finish(mut jobs: Vec<Job>) -> Vec<str> needs { std.sys.Process, std.sys.Clock } {
+priv fn finish(mut jobs: Vec<Job>) -> Vec<str> needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
     let rx = std.bytes.Bytes.new()
     let out: Vec<str> = []
     for _ in 0..200u64 {

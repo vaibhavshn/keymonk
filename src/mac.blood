@@ -164,6 +164,10 @@ pub extern service Objc {
     @target(os = "macos") @objc("mainMenu") fn main_menu(app: Obj) -> Option<Obj>
     @target(os = "macos") @objc("numberOfItems") fn menu_count(menu: Obj) -> i64
     @target(os = "macos") @objc("itemAtIndex:") fn menu_at(menu: Obj, i: i64) -> Option<Obj>
+    @target(os = "macos") @objc("removeItem:") fn remove_row(menu: Obj, item: Obj)
+    @target(os = "macos") @objc("insertItem:atIndex:") fn insert_row(menu: Obj, item: Obj, at: i64)
+    @target(os = "macos") @objc("sectionHeaderWithTitle:") fn header(cls: Obj, title: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setSubmenu:") fn set_submenu(item: Obj, menu: Obj)
     @target(os = "macos") @objc("submenu") fn submenu(item: Obj) -> Option<Obj>
     @target(os = "macos") @objc("keyEquivalent") fn menu_key(item: Obj) -> Option<Obj>
     @target(os = "macos") @objc("setKeyEquivalent:") fn set_menu_key(item: Obj, key: Obj)
@@ -321,10 +325,15 @@ pub const TAG_SETTINGS: i64 = 2i64
 pub const TAG_CHECK: i64 = 3i64
 pub const TAG_QUIT: i64 = 4i64
 pub const TAG_UPDATE: i64 = 5i64
+/// From here on, two for each running thing: its number doubled stops it, and one more opens it.
+pub const TAG_RUNNING: i64 = 1000i64
+
+/// Something running, as the menu shows it. `open` is the line that opens it, or "".
+pub struct Entry { pub id: u32, pub title: str, pub open: str }
 
 /// The menu bar item's parts that change later. `button` is 0 when there is none.
 @derive(Copy)
-pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub check: Option<Obj> = .None, pub update: Option<Obj> = .None }
+pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub check: Option<Obj> = .None, pub menu: Option<Obj> = .None, pub helper: Option<Obj> = .None, pub update: Option<Obj> = .None }
 
 priv fn cstr_ok(s: str) -> bool { !s.contains("\0") }
 
@@ -420,7 +429,7 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         Objc.set_action(button, pick)
         // Left and right button, on release.
         let _ = Objc.send_action_on(button, 0x14u64)
-        return Bar { item: .Some(item), button: .Some(button), check, update }
+        return Bar { item: .Some(item), button: .Some(button), check, menu: .Some(menu), helper: .Some(helper), update }
     }
     let _ = Callbacks.on_menu().is_null() || Callbacks.on_note().is_null()
     Bar {}
@@ -446,6 +455,46 @@ pub fn show_update(b: Bar, words: str) needs { Objc } {
         let .Some(name) = ns(if words.is_empty() { "KeymonkMenu" } else { "KeymonkMenuDot" }) else { return }
         // Outside the app bundle there is no such picture, and the plain symbol stays.
         if Objc.named_image(Objc.image_class(), name) is .Some(img) { Objc.set_template(img, true); Objc.set_image(o, img) }
+    }
+}
+
+/// Lists what's running at the top of the menu, each with lines to open and to stop it.
+pub fn show_running(b: Bar, list: Vec<Entry>) needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(menu) = b.menu else { return }
+        let .Some(helper) = b.helper else { return }
+        let .Some(none) = ns("") else { return }
+        let .Some(title) = ns("Running") else { return }
+        let pick = Objc.sel(std.ffi.cstr_static("keymonkMenu:"))
+        // Whatever an earlier list put above Settings goes first.
+        for _ in 0..200u64 {
+            let .Some(top) = Objc.menu_at(menu, 0i64) else { break }
+            if Objc.tag_of(top) == TAG_SETTINGS { break }
+            Objc.remove_row(menu, top)
+        }
+        if list.is_empty() { return }
+        let at: i64 = 0i64
+        if Objc.header(Objc.menu_item_class(), title) is .Some(h) { Objc.insert_row(menu, h, at); at += 1i64 }
+        for e in list {
+            let .Some(name) = ns(e.title) else { continue }
+            let .Some(sub) = Objc.make(Objc.menu_class()) else { continue }
+            for (words, tag) in [(e.open.clone(), TAG_RUNNING + e.id.to_i64() * 2i64 + 1i64), ("Stop", TAG_RUNNING + e.id.to_i64() * 2i64)] {
+                if words.is_empty() { continue }
+                let .Some(t) = ns(words) else { continue }
+                if Objc.add_item(sub, t, pick, none) is .Some(line) { Objc.set_target(line, helper); Objc.set_tag(line, tag) }
+            }
+            if Objc.make(Objc.menu_item_class()) is .Some(row) {
+                Objc.set_title(row, name)
+                Objc.set_submenu(row, sub)
+                Objc.insert_row(menu, row, at)
+                at += 1i64
+                Objc.release(row)
+            }
+            Objc.release(sub)
+        }
+        if Objc.separator(Objc.menu_item_class()) is .Some(gap) { Objc.insert_row(menu, gap, at) }
     }
 }
 
