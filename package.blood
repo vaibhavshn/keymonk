@@ -25,8 +25,8 @@ Package {
             "NSBundle", "bundleWithPath:", "mainBundle", "bundlePath",
             "NSString", "stringWithUTF8String:", "UTF8String",
             "NSUserDefaults", "standardUserDefaults", "stringForKey:",
-            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setImage:", "setMenu:", "setToolTip:",
-            "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setAction:", "sendActionOn:", "performClick:",
+            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setImage:", "setToolTip:",
+            "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setAction:", "sendActionOn:",
             "NSApplication", "sharedApplication", "currentEvent", "type", "modifierFlags", "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setTemplate:", "imageNamed:",
             "NSMenu", "new", "addItem:", "addItemWithTitle:action:keyEquivalent:", "separatorItem", "NSMenuItem",
             "setTarget:", "setHidden:", "setTag:", "tag", "setTitle:",
@@ -37,7 +37,14 @@ Package {
             // The glass behind the sidebar.
             "windows", "title", "contentView", "subviews", "lastObject", "bounds", "setFrame:", "setAutoresizingMask:",
             "addSubview:positioned:relativeTo:", "NSView", "setWantsLayer:", "layer", "setBackgroundColor:", "NSColor",
-            "colorWithSRGBRed:green:blue:alpha:", "CGColor", "setCornerRadius:",
+            "colorWithSRGBRed:green:blue:alpha:", "CGColor", "NSSplitViewController", "NSViewController", "NSSplitViewItem",
+            "setView:", "view", "sidebarWithViewController:", "splitViewItemWithViewController:", "addSplitViewItem:",
+            "setMinimumThickness:", "setMaximumThickness:", "setCanCollapse:", "layoutSubtreeIfNeeded", "isKindOfClass:",
+            "superview", "convertRect:toView:",
+            // Clicks on the menu bar icon, its menu, and coming to the front.
+            "timestamp", "NSEvent", "pressedMouseButtons", "mouseLocation", "NSProcessInfo", "processInfo", "systemUptime",
+            "window", "frame", "popUpMenuPositioningItem:atLocation:inView:", "isMiniaturized", "deminiaturize:",
+            "orderFrontRegardless", "makeKeyWindow", "activate",
         ]
         macos: Link { frameworks: ["AppKit", "Foundation", "Carbon", "ApplicationServices", "ServiceManagement"] }
     }

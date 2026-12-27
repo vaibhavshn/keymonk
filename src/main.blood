@@ -63,6 +63,10 @@ pub struct Desk {
     pub up: keymonk.updates.Updater
     /// The glass behind the sidebar, from macOS 26 on.
     pub glass: Option<keymonk.mac.Glass> = .None
+    /// Until when to keep asking macOS to put the window in front; 0 when it is, or isn't wanted.
+    pub front_until: u64 = 0
+    /// "Check for Updates" was chosen in the menu, so say how it went.
+    pub tell: bool = false
 }
 
 pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Objc, keymonk.mac.Callbacks } {
@@ -117,7 +121,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     let sh = ui.Window.open(a.w, a.h, "Keymonk", look, ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true, min_w_pt: 680.0, min_h_pt: 460.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("keymonk: the window could not be opened"); stop(move desk); return 2 }
     desk.glass = keymonk.mac.glass_sidebar("Keymonk", SIDE_W, theme(a).main)
-    a.glass = desk.glass.is_some()
+    if desk.glass is .Some(g) { a.glass = true; a.glass_gap = g.gap; a.glass_wide = g.wide }
     let sheet = ui.Window.open(SHEET_W, a.sheet_h, "Keymonk shortcuts", look, ui.SurfaceMode.FloatingPanel { start_hidden: true, focus: ui.PanelFocus.NonActivating })
     let hud = ui.Window.open(HUD_W, HUD_H, "Keymonk message", look, ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true })
     if !sheet.is_open() || !hud.is_open() { std.sys.Stdio.eprintln("keymonk: a panel could not be opened"); stop(move desk); return 2 }
@@ -151,7 +155,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     while !a.quit {
         // Nothing to animate or wait for means Keymonk sleeps until macOS has something for it.
         let moving = desk.shown && scene.wants_frame()
-        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.waiting.on { 40 } else if desk.hud || !a.toast.is_empty() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
+        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.waiting.on || desk.front_until > 0 { 40 } else if desk.hud || !a.toast.is_empty() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
         let parked: Vec<Parked> = std.hot.box_take<Vec<Parked>>(live_box)
         parked.clear()
         parked.push(Parked { a: move a, scene: move scene, sh: move sh })
@@ -206,8 +210,13 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             let _ = sh.set_dock_icon_visible(true)
             sh.set_visible(true)
             desk.shown = true
+            desk.front_until = a.now + 1_500_000_000u64
             a.dirty = true
         }
+        if desk.front_until > 0 {
+            if desk.focused || a.now > desk.front_until || !desk.shown { desk.front_until = 0 } else { keymonk.mac.bring_front("Keymonk") }
+        }
+        if desk.tell && !desk.up.busy() { desk.tell = false; let (words, bad) = update_news(a); a.say(words, bad) }
         if !desk.focus.is_empty() && desk.shown {
             // The field has to be on screen before it can take the keyboard.
             draw_main(mut a, mut sh, mut scene)
@@ -343,8 +352,8 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
     if k == keymonk.mac.EV_MENU_PICK {
         match e.a.to_i64() {
             keymonk.mac.TAG_OPEN => desk.show_window = true,
-            keymonk.mac.TAG_SHEET => { a.sheet.search = true; desk.show_sheet = true }
-            keymonk.mac.TAG_PAUSE => update(mut a, Msg.Pause),
+            keymonk.mac.TAG_SETTINGS => { update(mut a, Msg.Go { page: .Settings }); desk.show_window = true }
+            keymonk.mac.TAG_CHECK => { update(mut a, Msg.LookForUpdate); desk.tell = true; a.say("Checking for updates", false) }
             keymonk.mac.TAG_UPDATE => update(mut a, Msg.InstallUpdate),
             keymonk.mac.TAG_QUIT => a.quit = true,
             _ => {}
@@ -450,6 +459,17 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
 
 priv fn offer_update(a: App, desk: Desk) needs { keymonk.mac.Objc } {
     keymonk.mac.show_update(desk.bar, match a.news.stage { .Ready => "Restart to Update to ${a.news.version}", .ByHand => "Show Keymonk ${a.news.version}", _ => "" })
+}
+
+/// How a look for updates that the person asked for in the menu went.
+pub fn update_news(a: App) -> (str, bool) {
+    match a.news.stage {
+        .Ready => ("Keymonk ${a.news.version} is ready. Choose Restart to Update in the menu, or in Settings.", false),
+        .ByHand => ("Keymonk ${a.news.version} is downloaded. Open Settings to finish.", false),
+        .Failed => (a.news.why.clone(), true),
+        .Unavailable => ("Keymonk can only update itself from the Applications folder. Move it there and open it again.", true),
+        _ => ("Keymonk $VERSION is the newest version.", false),
+    }
 }
 
 /// Swaps the app and opens it again, or shows the new copy when macOS didn't allow that.

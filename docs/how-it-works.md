@@ -41,10 +41,10 @@ for permissions again after an update.
 
 ## The glass sidebar
 
-On macOS 26 and later the sidebar is a pane of Liquid Glass, an `NSGlassEffectView` that macOS draws itself.
-It floats 8 points in from the window's edges and its corners follow the window's. Nothing else in the window
-is glass, and nothing is laid over it but the sidebar's own rows. Reduce Transparency and Increase Contrast
-apply to it as they do anywhere else.
+On macOS 26 and later a real macOS sidebar, with nothing in it, sits behind Keymonk's own rows. macOS draws
+its Liquid Glass, so it looks as sidebars do on that version: from macOS 27 it fills the sidebar to the
+window's edges, and on macOS 26 it floats a little inside them. Nothing else in the window is glass. Reduce
+Transparency and Increase Contrast apply to it as they do anywhere else.
 
 macOS 15 has no Liquid Glass, so the sidebar there is a plain colour.
 

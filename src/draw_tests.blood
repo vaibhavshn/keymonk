@@ -30,7 +30,7 @@ test "draws the list in every state" { for v in ["list", "list-light", "trouble"
 test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "perm", "settings", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws every page beside the glass sidebar" {
-    for v in ["glass", "glass-light"] { draws(v) }
+    for v in ["glass", "glass-light", "wide", "wide-light"] { draws(v) }
     for p in [Page.List, Page.Leader, Page.Review, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
         let a = demo_full()
         a.glass = true
@@ -44,13 +44,27 @@ test "draws every page beside the glass sidebar" {
     }
 }
 
-test "the page gives up room for the gap around the glass, and only there" {
+test "glass that fills the sidebar takes the same room as the plain one, and floating glass its gap too" {
     let a = demo_full()
     let plain = main_w(a)
     a.glass = true
+    assert main_w(a) == plain
+    a.glass_gap = 8.0
     assert plain - main_w(a) == 16.0
     a.w = 400.0
     assert main_w(a) == 400.0
+}
+
+test "a look for updates from the menu always says how it went" {
+    let a = demo_full()
+    for (stage, bad) in [(keymonk.updates.Stage.Newest, false), (keymonk.updates.Stage.Ready, false), (keymonk.updates.Stage.ByHand, false), (keymonk.updates.Stage.Unavailable, true)] {
+        a.news = keymonk.updates.News { stage, version: "9.9.9" }
+        let (words, b) = update_news(a)
+        assert !words.is_empty() && b == bad
+    }
+    a.news = keymonk.updates.News { stage: .Failed, why: "No network" }
+    let (why, b) = update_news(a)
+    assert why == "No network" && b
 }
 
 test "there is no glass off a Mac" {

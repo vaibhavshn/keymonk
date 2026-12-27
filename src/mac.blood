@@ -21,6 +21,8 @@ namespace keymonk.mac
 /// AppKit's rectangle, in points from the bottom left.
 @derive(Copy)
 @repr(C) pub struct Area { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+@derive(Copy)
+@repr(C) pub struct Spot { pub x: f64, pub y: f64 }
 
 /// Carbon's shortcut calls. macOS calls Keymonk only for the exact shortcuts registered here, so
 /// it never sees any other key and needs no permission.
@@ -119,16 +121,29 @@ pub extern service Objc {
     @target(os = "macos") @objc("setImage:") fn set_image(o: Obj, image: Obj)
     @target(os = "macos") @objc("setToolTip:") fn set_tip(o: Obj, text: Obj)
     @target(os = "macos") @objc("setAppearsDisabled:") fn set_dimmed(o: Obj, on: bool)
-    @target(os = "macos") @objc("setMenu:") fn set_menu(item: Obj, menu: Option<Obj>)
     @target(os = "macos") @objc("setVisible:") fn set_item_visible(item: Obj, on: bool)
     @target(os = "macos") @objc("setAction:") fn set_action(button: Obj, action: Sel)
     @target(os = "macos") @objc("sendActionOn:") fn send_action_on(button: Obj, events: u64) -> i64
-    @target(os = "macos") @objc("performClick:") fn click(button: Obj, sender: Option<Obj>)
     @target(os = "macos") @objc_class("NSApplication") fn app_class() -> Obj
     @target(os = "macos") @objc("sharedApplication") fn app(cls: Obj) -> Option<Obj>
     @target(os = "macos") @objc("currentEvent") fn current_event(app: Obj) -> Option<Obj>
     @target(os = "macos") @objc("type") fn event_type(ev: Obj) -> u64
-    @target(os = "macos") @objc("modifierFlags") fn event_mods(ev: Obj) -> u64
+    @target(os = "macos") @objc("timestamp") fn event_time(ev: Obj) -> f64
+    @target(os = "macos") @objc_class("NSEvent") fn event_class() -> Obj
+    @target(os = "macos") @objc("pressedMouseButtons") fn buttons_down(cls: Obj) -> u64
+    @target(os = "macos") @objc("modifierFlags") fn mods_down(cls: Obj) -> u64
+    @target(os = "macos") @objc("mouseLocation") fn mouse(cls: Obj) -> Spot
+    @target(os = "macos") @objc_class("NSProcessInfo") fn process_class() -> Obj
+    @target(os = "macos") @objc("processInfo") fn process(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("systemUptime") fn uptime(info: Obj) -> f64
+    @target(os = "macos") @objc("window") fn window_of(view: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("frame") fn frame(o: Obj) -> Area
+    @target(os = "macos") @objc("popUpMenuPositioningItem:atLocation:inView:") fn pop_up(menu: Obj, item: Option<Obj>, move at: Spot, view: Option<Obj>) -> bool
+    @target(os = "macos") @objc("isMiniaturized") fn in_dock(window: Obj) -> bool
+    @target(os = "macos") @objc("deminiaturize:") fn out_of_dock(window: Obj, sender: Option<Obj>)
+    @target(os = "macos") @objc("orderFrontRegardless") fn to_front(window: Obj)
+    @target(os = "macos") @objc("makeKeyWindow") fn take_keys(window: Obj)
+    @target(os = "macos") @objc("activate") fn activate(app: Obj)
     @target(os = "macos") @objc_class("NSImage") fn image_class() -> Obj
     @target(os = "macos") @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(cls: Obj, name: Obj, about: Obj) -> Option<Obj>
     @target(os = "macos") @objc("imageNamed:") fn named_image(cls: Obj, name: Obj) -> Option<Obj>
@@ -176,7 +191,21 @@ pub extern service Objc {
     @target(os = "macos") @objc_class("NSColor") fn color_class() -> Obj
     @target(os = "macos") @objc("colorWithSRGBRed:green:blue:alpha:") fn color(cls: Obj, r: f64, g: f64, b: f64, a: f64) -> Option<Obj>
     @target(os = "macos") @objc("CGColor") fn cg_color(color: Obj) -> u64
-    @target(os = "macos") @objc("setCornerRadius:") fn set_radius(view: Obj, points: f64)
+    @target(os = "macos") @objc_class("NSSplitViewController") fn split_class() -> Obj
+    @target(os = "macos") @objc_class("NSViewController") fn controller_class() -> Obj
+    @target(os = "macos") @objc_class("NSSplitViewItem") fn split_item_class() -> Obj
+    @target(os = "macos") @objc("setView:") fn set_view(page: Obj, view: Obj)
+    @target(os = "macos") @objc("view") fn view_of(page: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("sidebarWithViewController:") fn sidebar_item(cls: Obj, page: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("splitViewItemWithViewController:") fn split_item(cls: Obj, page: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("addSplitViewItem:") fn add_item_to(split: Obj, item: Obj)
+    @target(os = "macos") @objc("setMinimumThickness:") fn set_least(item: Obj, points: f64)
+    @target(os = "macos") @objc("setMaximumThickness:") fn set_most(item: Obj, points: f64)
+    @target(os = "macos") @objc("setCanCollapse:") fn set_collapses(item: Obj, on: bool)
+    @target(os = "macos") @objc("layoutSubtreeIfNeeded") fn settle(view: Obj)
+    @target(os = "macos") @objc("isKindOfClass:") fn is_kind(o: Obj, cls: Obj) -> bool
+    @target(os = "macos") @objc("superview") fn above(view: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("convertRect:toView:") fn area_in(view: Obj, move area: Area, other: Option<Obj>) -> Area
 
     @target(os = "macos") @objc_class("SMAppService") fn login_class() -> Obj
     @target(os = "macos") @objc("mainAppService") fn login_item(cls: Obj) -> Option<Obj>
@@ -216,40 +245,52 @@ pub fn keymonk_on_key(next: u64, ev: u64, data: u64) -> i32 needs { Carbon, ui.W
     NOT_HANDLED
 }
 
-/// The menu bar icon was clicked, or a line of its menu chosen. The icon has tag 0; each line has
-/// its own. A plain click opens Keymonk; a right click, or a click with Control, shows the menu.
+/// A line of the menu was chosen, or the menu bar icon was clicked. A plain click opens Keymonk; a
+/// right click, or a click with Control, shows the menu.
 @c_fn("keymonk_on_menu")
 pub fn keymonk_on_menu(this: u64, _cmd: u64, sender: u64) needs { Objc, ui.WindowHost } {
     if std.os.target() is .MacOs {
         if sender == 0u64 { return }
-        let tag = Objc.tag_of(Obj { raw: sender })
-        if tag == 0i64 {
-            if wants_menu() {
-                let item = stored(this, std.ffi.cstr_static("item"))
-                let menu = stored(this, std.ffi.cstr_static("menu"))
-                if item != 0u64 && menu != 0u64 {
-                    // With a menu set, a click opens it and returns once it closes.
-                    Objc.set_menu(Obj { raw: item }, .Some(Obj { raw: menu }))
-                    Objc.click(Obj { raw: sender }, .None)
-                    Objc.set_menu(Obj { raw: item }, .None)
-                }
-                return
-            }
-            tag = TAG_OPEN
+        let tag = TAG_OPEN
+        if sender != stored(this, std.ffi.cstr_static("button")) { tag = Objc.tag_of(Obj { raw: sender }) }
+        else if wants_menu() {
+            let menu = stored(this, std.ffi.cstr_static("menu"))
+            if menu != 0u64 { open_menu(Obj { raw: menu }, Obj { raw: sender }) }
+            return
         }
         let _ = ui.WindowHost.post_event(host_of(this), EV_MENU_PICK.to_u64(), 0u64, tag, 0i64)
     }
 }
 
 /// Whether the click being handled is a right click, or has Control held.
+///
+/// From macOS 27 on, macOS presses the icon itself, with an ordinary click or no event at all, while
+/// the real button is still down. So the mouse and keyboard are asked directly, and the event counts
+/// only when it's this click's own and not one left over from earlier.
 priv fn wants_menu() -> bool needs { Objc } {
     if std.os.target() is .MacOs {
+        let events = Objc.event_class()
+        if (Objc.buttons_down(events) & 2u64) != 0u64 || (Objc.mods_down(events) & 0x40000u64) != 0u64 { return true }
         let .Some(app) = Objc.app(Objc.app_class()) else { return false }
         let .Some(ev) = Objc.current_event(app) else { return false }
         let t = Objc.event_type(ev)
-        return t == 3u64 || t == 4u64 || (Objc.event_mods(ev) & 0x40000u64) != 0u64
+        let .Some(info) = Objc.process(Objc.process_class()) else { return false }
+        return (t == 3u64 || t == 4u64) && Objc.uptime(info) - Objc.event_time(ev) < 1.0
     }
     false
+}
+
+/// Opens the menu under the icon, and returns once it closes. Handing the menu to the icon instead
+/// would take over its plain clicks.
+priv fn open_menu(menu: Obj, button: Obj) needs { Objc } {
+    if std.os.target() is .MacOs {
+        let at = Objc.mouse(Objc.event_class())
+        if Objc.window_of(button) is .Some(w) {
+            let f = Objc.frame(w)
+            if f.w > 0.0 && f.h > 0.0 { at = Spot { x: f.x, y: f.y - 5.0 } }
+        }
+        let _ = Objc.pop_up(menu, .None, at, .None)
+    }
 }
 
 /// macOS switched between light and dark.
@@ -274,16 +315,16 @@ priv fn stored(this: u64, name: std.ffi.CStr) -> u64 needs { Objc } {
 
 // ---- what the app uses ----
 
-pub enum MenuPick { Open, Sheet, Pause, Quit }
+/// What a click on the icon asks for, or a line of its menu.
 pub const TAG_OPEN: i64 = 1i64
-pub const TAG_SHEET: i64 = 2i64
-pub const TAG_PAUSE: i64 = 3i64
+pub const TAG_SETTINGS: i64 = 2i64
+pub const TAG_CHECK: i64 = 3i64
 pub const TAG_QUIT: i64 = 4i64
 pub const TAG_UPDATE: i64 = 5i64
 
 /// The menu bar item's parts that change later. `button` is 0 when there is none.
 @derive(Copy)
-pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub pause: Option<Obj> = .None, pub update: Option<Obj> = .None }
+pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub check: Option<Obj> = .None, pub update: Option<Obj> = .None }
 
 priv fn cstr_ok(s: str) -> bool { !s.contains("\0") }
 
@@ -334,7 +375,7 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         let _ = Objc.add_method(cls, pick, Callbacks.on_menu(), std.ffi.cstr_static("v@:@"))
         let _ = Objc.add_method(cls, note, Callbacks.on_note(), std.ffi.cstr_static("v@:@"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("host"), 8u64, 3u8, std.ffi.cstr_static("Q"))
-        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("item"), 8u64, 3u8, std.ffi.cstr_static("Q"))
+        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("button"), 8u64, 3u8, std.ffi.cstr_static("Q"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("menu"), 8u64, 3u8, std.ffi.cstr_static("Q"))
         Objc.finish_class(cls)
         // `new` hands over ownership, so the helper lives as long as Keymonk does.
@@ -356,10 +397,10 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
             Objc.set_tip(button, about)
         }
         let .Some(menu) = Objc.make(Objc.menu_class()) else { return Bar {} }
-        let pause: Option<Obj> = .None
+        let check: Option<Obj> = .None
         let update: Option<Obj> = .None
         let .Some(none) = ns("") else { return Bar {} }
-        for (title, tag) in [("Restart to Update", TAG_UPDATE), ("Open Keymonk", TAG_OPEN), ("Search Shortcuts", TAG_SHEET), ("Pause Shortcuts", TAG_PAUSE), ("", 0i64), ("Quit Keymonk", TAG_QUIT)] {
+        for (title, tag) in [("Settings\u{2026}", TAG_SETTINGS), ("Check for Updates\u{2026}", TAG_CHECK), ("Restart to Update", TAG_UPDATE), ("", 0i64), ("Quit Keymonk", TAG_QUIT)] {
             if tag == 0i64 {
                 if Objc.separator(Objc.menu_item_class()) is .Some(line) { Objc.add_ready(menu, line) }
                 continue
@@ -368,18 +409,18 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
             if Objc.add_item(menu, t, pick, none) is .Some(row) {
                 Objc.set_target(row, helper)
                 Objc.set_tag(row, tag)
-                if tag == TAG_PAUSE { pause = Objc.retain(row) }
+                if tag == TAG_CHECK { check = Objc.retain(row) }
                 if tag == TAG_UPDATE { update = Objc.retain(row); Objc.set_hidden(row, true) }
             }
         }
-        // The item and its menu are kept for good, so their plain addresses stay valid.
-        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("item")), item.raw)
+        // The button and the menu are kept for good, so their plain addresses stay valid.
+        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("button")), button.raw)
         Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("menu")), menu.raw)
         Objc.set_target(button, helper)
         Objc.set_action(button, pick)
         // Left and right button, on release.
         let _ = Objc.send_action_on(button, 0x14u64)
-        return Bar { item: .Some(item), button: .Some(button), pause, update }
+        return Bar { item: .Some(item), button: .Some(button), check, update }
     }
     let _ = Callbacks.on_menu().is_null() || Callbacks.on_note().is_null()
     Bar {}
@@ -390,7 +431,8 @@ pub fn show_icon(b: Bar, on: bool) needs { Objc } {
     if std.os.target() is .MacOs { if b.item is .Some(i) { Objc.set_item_visible(i, on) } }
 }
 
-/// Offers a downloaded update: a line at the top of the menu, and a dot on the icon.
+/// Offers a downloaded update: its line takes the place of the one that looks for updates, and the
+/// icon gets a dot.
 pub fn show_update(b: Bar, words: str) needs { Objc } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()
@@ -399,6 +441,7 @@ pub fn show_update(b: Bar, words: str) needs { Objc } {
             if ns(words) is .Some(t) { Objc.set_title(row, t) }
             Objc.set_hidden(row, words.is_empty())
         }
+        if b.check is .Some(row) { Objc.set_hidden(row, !words.is_empty()) }
         let .Some(o) = b.button else { return }
         let .Some(name) = ns(if words.is_empty() { "KeymonkMenu" } else { "KeymonkMenuDot" }) else { return }
         // Outside the app bundle there is no such picture, and the plain symbol stays.
@@ -406,12 +449,22 @@ pub fn show_update(b: Bar, words: str) needs { Objc } {
     }
 }
 
+/// Dims the icon while shortcuts are paused.
 pub fn show_paused(b: Bar, paused: bool) needs { Objc } {
+    if std.os.target() is .MacOs { if b.button is .Some(o) { Objc.set_dimmed(o, paused) } }
+}
+
+/// Brings the window called `window` in front of every other app's. macOS can be slow to let an app
+/// that was only in the menu bar take over, so this may take more than one try.
+pub fn bring_front(window: str) needs { Objc } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()
         defer Objc.pool_pop(pool)
-        if b.button is .Some(o) { Objc.set_dimmed(o, paused) }
-        if b.pause is .Some(row) { if ns(if paused { "Resume Shortcuts" } else { "Pause Shortcuts" }) is .Some(t) { Objc.set_title(row, t) } }
+        let .Some(w) = window_called(window) else { return }
+        if Objc.in_dock(w) { Objc.out_of_dock(w, .None) }
+        Objc.to_front(w)
+        Objc.take_keys(w)
+        if Objc.app(Objc.app_class()) is .Some(app) { Objc.activate(app) }
     }
 }
 
@@ -630,18 +683,24 @@ pub fn just_logged_in() -> bool needs { Objc } {
 
 // ---- the glass sidebar ----
 
-/// How far the sidebar's glass sits in from the window's edges, and how round it is. A window with
-/// a toolbar has 26 point corners on macOS 26, and 8 points further in the same curve is 18.
-pub const GLASS_INSET: f32 = 8.0
+/// How round the sidebar's glass is where it floats.
 pub const GLASS_RADIUS: f32 = 18.0
 
-/// The sidebar's Liquid Glass, and the page colour it floats over.
+/// The sidebar's Liquid Glass, and the page colour behind it.
 @derive(Copy)
-pub struct Glass { priv back: Obj }
+pub struct Glass {
+    priv back: Obj
+    /// The gap macOS leaves around the glass: about 8 on macOS 26, where a sidebar floats inside the
+    /// window, and 0 from macOS 27 on, where it runs to the window's edges.
+    pub gap: f32
+    /// How wide the glass itself is.
+    pub wide: f32
+}
 
-/// Puts a pane of Liquid Glass, `wide` points across, behind the sidebar of the window called
-/// `window`. The pane is macOS's own, so it follows Reduce Transparency, Increase Contrast and an
-/// inactive window by itself. `.None` before macOS 26, where the sidebar stays a plain colour.
+/// Puts a real macOS sidebar, `wide` points across, behind everything Keymonk draws in the window
+/// called `window`. It has nothing in it but its glass, so it looks the way sidebars do on this
+/// version of macOS and follows Reduce Transparency, Increase Contrast and an inactive window by
+/// itself. `.None` before macOS 26, where the sidebar stays a plain colour.
 pub fn glass_sidebar(window: str, wide: f32, page: u32) -> Option<Glass> needs { Objc } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()
@@ -653,18 +712,41 @@ pub fn glass_sidebar(window: str, wide: f32, page: u32) -> Option<Glass> needs {
         // Everything Keymonk draws is in the topmost view, which is clear where nothing is drawn.
         let .Some(drawn) = Objc.last(views) else { return .None }
         let .Some(back) = Objc.make(Objc.view_class()) else { return .None }
-        let .Some(pane) = Objc.make(kind) else { return .None }
+        let .Some(empty) = Objc.make(Objc.view_class()) else { return .None }
+        let .Some(beside) = Objc.make(Objc.view_class()) else { return .None }
+        let .Some(split) = Objc.make(Objc.split_class()) else { return .None }
+        let .Some(side_page) = Objc.make(Objc.controller_class()) else { return .None }
+        let .Some(main_page) = Objc.make(Objc.controller_class()) else { return .None }
+        Objc.set_view(side_page, empty)
+        Objc.set_view(main_page, beside)
+        let .Some(side) = Objc.sidebar_item(Objc.split_item_class(), side_page) else { return .None }
+        let .Some(main) = Objc.split_item(Objc.split_item_class(), main_page) else { return .None }
+        Objc.set_least(side, wide.to_f64())
+        Objc.set_most(side, wide.to_f64())
+        Objc.set_collapses(side, false)
+        Objc.add_item_to(split, side)
+        Objc.add_item_to(split, main)
+        let .Some(both) = Objc.view_of(split) else { return .None }
         let all = Objc.bounds(root)
-        let inset = GLASS_INSET.to_f64()
         Objc.use_layer(back, true)
-        Objc.set_frame(back, all)
-        Objc.set_stretch(back, 18u64)       // width and height
-        Objc.set_frame(pane, Area { x: inset, y: inset, w: wide.to_f64(), h: std.num.max(1.0f64, all.h - inset * 2.0) })
-        Objc.set_stretch(pane, 16u64)       // height
-        Objc.set_radius(pane, GLASS_RADIUS.to_f64())
-        Objc.add_view(root, back, -1i64, drawn)
-        Objc.add_view(root, pane, -1i64, drawn)
-        let g = Glass { back }
+        for v in [back, both] {
+            Objc.set_frame(v, all)
+            Objc.set_stretch(v, 18u64)      // width and height
+            Objc.add_view(root, v, -1i64, drawn)
+        }
+        Objc.settle(root)
+        let g = Glass { back, gap: 0.0, wide }
+        // Where macOS put the glass, so the sidebar's rows can sit inside it.
+        let up: Option<Obj> = .Some(empty)
+        for _ in 0..12u64 {
+            let .Some(v) = up else { break }
+            if Objc.is_kind(v, kind) {
+                let at = Objc.area_in(v, Objc.bounds(v), .Some(root))
+                if at.x >= 0.0 && at.x <= 24.0 && at.w >= 150.0 && at.w <= 260.0 { g.gap = at.x.to_f32(); g.wide = at.w.to_f32() }
+                break
+            }
+            up = Objc.above(v)
+        }
         g.over(page)
         return .Some(g)
     }

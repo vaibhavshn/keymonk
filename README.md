@@ -53,8 +53,8 @@ and drag Keymonk into Applications.
   <img src="docs/images/edit-light.png" alt="Setting up a shortcut that opens a new Chrome window in the Work profile">
 </picture>
 
-Click the menu bar icon to open the window again, or right click it to pause or quit. You can hide the
-icon in Settings.
+Click the menu bar icon to open the window again, or right click it for Settings, updates and Quit. You can
+hide the icon in Settings.
 
 Everything is saved in `~/.config/keymonk/shortcuts.toml`. The
 [shortcuts file guide](docs/shortcuts-file.md) shows what you can write there.

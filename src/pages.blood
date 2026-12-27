@@ -370,7 +370,7 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 toggle(t, mut v, "s", "Open at login", on, Msg.Login)
             }
             hairline(t, mut v, "l1")
-            set_row(t, mut v, "icon", "Show in the menu bar", if a.set.menu_bar { "Click it for this window, right click to pause or quit." } else { "Hidden. Shortcuts still work. Open Keymonk again to get this window." }, iw, 40.0) { mut v => toggle(t, mut v, "s", "Show in the menu bar", a.set.menu_bar, Msg.Icon) }
+            set_row(t, mut v, "icon", "Show in the menu bar", if a.set.menu_bar { "Click it for this window, right click for a menu." } else { "Hidden. Shortcuts still work. Open Keymonk again to get this window." }, iw, 40.0) { mut v => toggle(t, mut v, "s", "Show in the menu bar", a.set.menu_bar, Msg.Icon) }
             hairline(t, mut v, "l2")
             set_row(t, mut v, "look", "Appearance", "", iw, 190.0) { mut v => look_choice(a, t, mut v) }
             hairline(t, mut v, "l3")

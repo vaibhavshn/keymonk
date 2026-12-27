@@ -8,7 +8,13 @@ pub const PAD: f32 = 24.0
 priv fn main_w(a: App) -> f32 { std.num.max(40.0, a.w - side_w(a)) }
 
 /// On a very narrow window the sidebar gives its room to the page.
-priv fn side_w(a: App) -> f32 { if a.w < 520.0 { 0.0 } else if a.glass { SIDE_W + keymonk.mac.GLASS_INSET * 2.0 } else { SIDE_W } }
+priv fn side_w(a: App) -> f32 { if a.w < 520.0 { 0.0 } else { side_in(a) + a.glass_gap * 2.0 } }
+
+/// The sidebar itself, without the gap around floating glass.
+priv fn side_in(a: App) -> f32 { if a.glass { a.glass_wide } else { SIDE_W } }
+
+/// Glass that floats inside the window, as on macOS 26.
+priv fn floats(a: App) -> bool { a.glass && a.glass_gap > 0.0 }
 
 pub fn draw(a: App, mut v: ui.View<Msg>) {
     let t = theme(a)
@@ -60,10 +66,11 @@ priv fn sidebar(a: App, page: Theme, mut v: ui.View<Msg>) {
     let t = if glass { Theme { dim: page.text, faint: page.dim, ..page } } else { page }
     let st = v.style(if glass { ui.Style {} } else { ui.Style { bg: .Some(c(t.side)) } })
     let edge = v.style(ui.Style { bg: .Some(c(t.border)) })
-    let inset = if glass { keymonk.mac.GLASS_INSET } else { 0.0 }
+    let inset = a.glass_gap
+    let float = floats(a)
     if a.mock_glass { mock_glass(a, t, mut v) }
     v.row("side", ui.Box { w: px(side_w(a)), h: .Fill, style: st, pad: ui.Insets { left: inset, bottom: inset } }) { mut v =>
-        v.col("in", ui.Box { w: px(if glass { SIDE_W } else { SIDE_W - 1.0 }), h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: HEAD_H, bottom: if glass { 10.0 } else { 12.0 } }, gap: 2.0 }) { mut v =>
+        v.col("in", ui.Box { w: px(if float { side_in(a) } else { side_in(a) - 1.0 }), h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: HEAD_H, bottom: if float { 10.0 } else { 12.0 } }, gap: 2.0 }) { mut v =>
             side_item(a, t, mut v, "all", "list", "All shortcuts", .List, a.items.len(), false)
             side_item(a, t, mut v, "leader", LEADER_ICON, "Leader keys", .Leader, 0, false)
             let n = a.review_count()
@@ -76,20 +83,20 @@ priv fn sidebar(a: App, page: Theme, mut v: ui.View<Msg>) {
             if a.news.waiting() && !a.news.later { update_note(a, t, mut v) }
             pause_row(a, t, mut v)
         }
-        if !glass { v.rect("edge", ui.Box { w: px(1.0), h: .Fill, style: edge }) }
+        if !float { v.rect("edge", ui.Box { w: px(1.0), h: .Fill, style: edge }) }
     }
 }
 
 /// A flat stand-in for macOS's glass, for pictures made without a Mac.
 priv fn mock_glass(a: App, t: Theme, mut v: ui.View<Msg>) {
-    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(8.0, 8.0, SIDE_W, a.h - 16.0), fill: c(if t.dark { 0x2A2A2Au32 } else { 0xF4F4F4u32 }), radius: keymonk.mac.GLASS_RADIUS })
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(a.glass_gap, a.glass_gap, side_in(a), a.h - a.glass_gap * 2.0), fill: c(if t.dark { 0x2A2A2Au32 } else { 0xF4F4F4u32 }), radius: if floats(a) { keymonk.mac.GLASS_RADIUS } else { 0.0 } })
 }
 
 priv fn side_item(a: App, t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, name: str, page: Page, count: u64, loud: bool) {
     let here = a.page == page || (a.page == Page.Edit && a.from == page)
-    // On glass a row is a little taller, and its corners follow the pane's: 18 less 10 of padding.
-    let st = v.style(ui.Style { radius: if a.glass { 8.0 } else { 6.0 }, bg: .Some(if here { ov(t, if t.dark { 0.10 } else { 0.075 }) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, if here { 0.10 } else { 0.045 })), pressed_bg: .Some(ov(t, 0.12)) })
-    v.row(key, ui.Box { w: .Fill, h: px(if a.glass { 28.0 } else { 26.0 }), align: .Center, gap: 8.0, style: st, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+    // On floating glass a row is a little taller, and its corners follow the pane's: 18 less 10 of padding.
+    let st = v.style(ui.Style { radius: if floats(a) { 8.0 } else { 6.0 }, bg: .Some(if here { ov(t, if t.dark { 0.10 } else { 0.075 }) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, if here { 0.10 } else { 0.045 })), pressed_bg: .Some(ov(t, 0.12)) })
+    v.row(key, ui.Box { w: .Fill, h: px(if floats(a) { 28.0 } else { 26.0 }), align: .Center, gap: 8.0, style: st, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
         v.on_click(Msg.Go { page })
         icon(mut v, "i", glyph, 15.0, c(if loud { t.warn } else if here { t.text } else { t.dim }))
         tx(mut v, "t", name, c(t.text), FONT, ui.FACE_REGULAR)
@@ -101,7 +108,7 @@ priv fn side_item(a: App, t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, n
 /// The one place Keymonk brings up an update by itself.
 priv fn update_note(a: App, t: Theme, mut v: ui.View<Msg>) {
     let st = v.style(if a.glass { ui.Style { bg: .Some(ov(t, 0.05)), radius: 8.0 } } else { ui.Style { bg: .Some(if t.dark { c(t.raised) } else { c(t.main) }), radius: 8.0, border_w: 1.0, border: .Some(c(t.border)) } })
-    let w = SIDE_W - 21.0
+    let w = side_in(a) - 21.0
     v.col("update", ui.Box { w: .Fill, gap: 8.0, style: st, pad: ui.Insets { left: 10.0, right: 6.0, top: 6.0, bottom: 10.0 } }) { mut v =>
         v.row("h", ui.Box { w: .Fill, h: px(24.0), align: .Center }) { mut v =>
             txf(mut v, "t", "Version ${a.news.version} is ready", c(t.text), 11.5, ui.FACE_MEDIUM, w - 46.0)
