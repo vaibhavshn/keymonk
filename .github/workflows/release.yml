@@ -32,7 +32,8 @@ jobs:
   mac:
     needs: version
     if: needs.version.outputs.new == 'true'
-    runs-on: macos-15
+    # Built with the macOS 26 SDK, for its window shape and Liquid Glass. It still runs on macOS 15.
+    runs-on: macos-26
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.version.outputs.version }}

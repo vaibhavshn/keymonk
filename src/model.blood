@@ -168,6 +168,10 @@ pub struct App {
     pub dirty: bool = true
     pub quit: bool = false
     pub mock_buttons: bool = false
+    /// macOS draws Liquid Glass behind the sidebar, so the sidebar paints no background of its own.
+    pub glass: bool = false
+    /// Pictures made without a Mac draw a stand-in for that glass.
+    pub mock_glass: bool = false
     pub todo: Vec<Do> = []
 }
 

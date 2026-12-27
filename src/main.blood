@@ -61,6 +61,8 @@ pub struct Desk {
     pub show_window: bool = false
     pub copy: Option<str> = .None
     pub up: keymonk.updates.Updater
+    /// The glass behind the sidebar, from macOS 26 on.
+    pub glass: Option<keymonk.mac.Glass> = .None
 }
 
 pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Objc, keymonk.mac.Callbacks } {
@@ -114,6 +116,8 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     let look = if a.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let sh = ui.Window.open(a.w, a.h, "Keymonk", look, ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true, min_w_pt: 680.0, min_h_pt: 460.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("keymonk: the window could not be opened"); stop(move desk); return 2 }
+    desk.glass = keymonk.mac.glass_sidebar("Keymonk", SIDE_W, theme(a).main)
+    a.glass = desk.glass.is_some()
     let sheet = ui.Window.open(SHEET_W, a.sheet_h, "Keymonk shortcuts", look, ui.SurfaceMode.FloatingPanel { start_hidden: true, focus: ui.PanelFocus.NonActivating })
     let hud = ui.Window.open(HUD_W, HUD_H, "Keymonk message", look, ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true })
     if !sheet.is_open() || !hud.is_open() { std.sys.Stdio.eprintln("keymonk: a panel could not be opened"); stop(move desk); return 2 }
@@ -191,7 +195,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         if desk.up.tick(mut a.news, a.now, a.set.updates, VERSION, mut rx) { offer_update(a, desk); a.dirty = true }
         if !a.toast.is_empty() && a.now > a.toast_until { a.toast = ""; a.dirty = true }
 
-        if desk.look { desk.look = false; set_look(mut a, mut sh, mut sheet, mut hud) }
+        if desk.look { desk.look = false; set_look(mut a, desk, mut sh, mut sheet, mut hud) }
         if desk.blur { desk.blur = false; let _ = sh.set_ime_cursor(ui.ImeCursor.inactive()); scene.input_with(mut a, ui.Input.Focus { id: ui.Id.none() }, draw, on) }
         // A click into a text field takes the keyboard back from the recorder.
         if a.rec != Rec.Off && !scene.focused().is_none() { update(mut a, Msg.Record { rec: .Off }) }
@@ -222,7 +226,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             if desk.place_sheet {
                 // The way it was last put away is still queued, and would close it again.
                 drain(sheet, mut ev)
-                set_look(mut a, mut sh, mut sheet, mut hud)
+                set_look(mut a, desk, mut sh, mut sheet, mut hud)
             }
             if want != a.sheet_h || desk.place_sheet {
                 a.sheet_h = want
@@ -297,7 +301,7 @@ priv fn place(mut w: ui.Window, wide: f32, tall: f32, up: f32) needs { ui.Window
     }
 }
 
-priv fn set_look(mut a: App, mut sh: ui.Window, mut sheet: ui.Window, mut hud: ui.Window) needs { ui.WindowHost, keymonk.mac.Objc } {
+priv fn set_look(mut a: App, desk: Desk, mut sh: ui.Window, mut sheet: ui.Window, mut hud: ui.Window) needs { ui.WindowHost, keymonk.mac.Objc } {
     let dark = if a.set.look == keymonk.store.Look.System { keymonk.mac.is_dark() } else { a.set.look == keymonk.store.Look.Dark }
     if dark == a.dark { return }
     a.dark = dark
@@ -307,6 +311,7 @@ priv fn set_look(mut a: App, mut sh: ui.Window, mut sheet: ui.Window, mut hud: u
     let _ = sheet.set_theme(look)
     let _ = sheet.set_glass(backing(dark))
     let _ = hud.set_theme(look)
+    if desk.glass is .Some(g) { g.over(theme(a).main) }
 }
 
 priv fn refresh_state(mut a: App) needs { keymonk.mac.Objc, keymonk.mac.Press } {

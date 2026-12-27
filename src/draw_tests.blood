@@ -29,6 +29,34 @@ test "draws the list in every state" { for v in ["list", "list-light", "trouble"
 
 test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "perm", "settings", "updating", "byhand", "nofeed"] { draws(v) } }
 
+test "draws every page beside the glass sidebar" {
+    for v in ["glass", "glass-light"] { draws(v) }
+    for p in [Page.List, Page.Leader, Page.Review, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
+        let a = demo_full()
+        a.glass = true
+        a.page = p
+        a.paused = true
+        let host = ui.Window.headless(.Light)
+        let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+        let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw)
+        assert scene.node_count() > 0
+        scene.close()
+    }
+}
+
+test "the page gives up room for the gap around the glass, and only there" {
+    let a = demo_full()
+    let plain = main_w(a)
+    a.glass = true
+    assert plain - main_w(a) == 16.0
+    a.w = 400.0
+    assert main_w(a) == 400.0
+}
+
+test "there is no glass off a Mac" {
+    provide { keymonk.mac.Objc } { assert keymonk.mac.glass_sidebar("Keymonk", SIDE_W, LIGHT.main).is_none() }
+}
+
 test "draws the editor in every state" { for v in ["new", "apps", "record", "holding", "taken", "edit", "profiles", "command", "clash", "press"] { draws(v) } }
 
 test "draws the leader panel" { for v in ["sheet", "sheetsearch", "sheetnote", "sheet-light"] { draws(v) } }

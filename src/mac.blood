@@ -18,6 +18,10 @@ namespace keymonk.mac
 @derive(Copy)
 @repr(C) pub struct EventSpec { pub cls: u32, pub kind: u32 }
 
+/// AppKit's rectangle, in points from the bottom left.
+@derive(Copy)
+@repr(C) pub struct Area { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
 /// Carbon's shortcut calls. macOS calls Keymonk only for the exact shortcuts registered here, so
 /// it never sees any other key and needs no permission.
 pub extern service Carbon {
@@ -155,6 +159,24 @@ pub extern service Objc {
     @target(os = "macos") @objc_class("NSDistributedNotificationCenter") fn notes_class() -> Obj
     @target(os = "macos") @objc("defaultCenter") fn notes(cls: Obj) -> Option<Obj>
     @target(os = "macos") @objc("addObserver:selector:name:object:") fn observe(center: Obj, who: Obj, call: Sel, name: Obj, from: u64)
+
+    @target(os = "macos") @objc("windows") fn windows(app: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("title") fn title(window: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("contentView") fn content(window: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("subviews") fn subviews(view: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("lastObject") fn last(list: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("bounds") fn bounds(view: Obj) -> Area
+    @target(os = "macos") @objc("setFrame:") fn set_frame(view: Obj, move area: Area)
+    @target(os = "macos") @objc("setAutoresizingMask:") fn set_stretch(view: Obj, mask: u64)
+    @target(os = "macos") @objc("addSubview:positioned:relativeTo:") fn add_view(parent: Obj, view: Obj, order: i64, other: Obj)
+    @target(os = "macos") @objc_class("NSView") fn view_class() -> Obj
+    @target(os = "macos") @objc("setWantsLayer:") fn use_layer(view: Obj, on: bool)
+    @target(os = "macos") @objc("layer") fn layer(view: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setBackgroundColor:") fn set_layer_color(layer: Obj, color: u64)
+    @target(os = "macos") @objc_class("NSColor") fn color_class() -> Obj
+    @target(os = "macos") @objc("colorWithSRGBRed:green:blue:alpha:") fn color(cls: Obj, r: f64, g: f64, b: f64, a: f64) -> Option<Obj>
+    @target(os = "macos") @objc("CGColor") fn cg_color(color: Obj) -> u64
+    @target(os = "macos") @objc("setCornerRadius:") fn set_radius(view: Obj, points: f64)
 
     @target(os = "macos") @objc_class("SMAppService") fn login_class() -> Obj
     @target(os = "macos") @objc("mainAppService") fn login_item(cls: Obj) -> Option<Obj>
@@ -604,4 +626,72 @@ pub fn just_logged_in() -> bool needs { Objc } {
         return Objc.since_now(d) > -60.0
     }
     false
+}
+
+// ---- the glass sidebar ----
+
+/// How far the sidebar's glass sits in from the window's edges, and how round it is. A window with
+/// a toolbar has 26 point corners on macOS 26, and 8 points further in the same curve is 18.
+pub const GLASS_INSET: f32 = 8.0
+pub const GLASS_RADIUS: f32 = 18.0
+
+/// The sidebar's Liquid Glass, and the page colour it floats over.
+@derive(Copy)
+pub struct Glass { priv back: Obj }
+
+/// Puts a pane of Liquid Glass, `wide` points across, behind the sidebar of the window called
+/// `window`. The pane is macOS's own, so it follows Reduce Transparency, Increase Contrast and an
+/// inactive window by itself. `.None` before macOS 26, where the sidebar stays a plain colour.
+pub fn glass_sidebar(window: str, wide: f32, page: u32) -> Option<Glass> needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(kind) = Objc.helper_class(std.ffi.cstr_static("NSGlassEffectView")) else { return .None }
+        let .Some(win) = window_called(window) else { return .None }
+        let .Some(root) = Objc.content(win) else { return .None }
+        let .Some(views) = Objc.subviews(root) else { return .None }
+        // Everything Keymonk draws is in the topmost view, which is clear where nothing is drawn.
+        let .Some(drawn) = Objc.last(views) else { return .None }
+        let .Some(back) = Objc.make(Objc.view_class()) else { return .None }
+        let .Some(pane) = Objc.make(kind) else { return .None }
+        let all = Objc.bounds(root)
+        let inset = GLASS_INSET.to_f64()
+        Objc.use_layer(back, true)
+        Objc.set_frame(back, all)
+        Objc.set_stretch(back, 18u64)       // width and height
+        Objc.set_frame(pane, Area { x: inset, y: inset, w: wide.to_f64(), h: std.num.max(1.0f64, all.h - inset * 2.0) })
+        Objc.set_stretch(pane, 16u64)       // height
+        Objc.set_radius(pane, GLASS_RADIUS.to_f64())
+        Objc.add_view(root, back, -1i64, drawn)
+        Objc.add_view(root, pane, -1i64, drawn)
+        let g = Glass { back }
+        g.over(page)
+        return .Some(g)
+    }
+    .None
+}
+
+/// Changes the colour behind the glass, to match the page beside it.
+pub fn Glass.over(g: Glass, page: u32) needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(layer) = Objc.layer(g.back) else { return }
+        if Objc.color(Objc.color_class(), part(page, 16u32), part(page, 8u32), part(page, 0u32), 1.0) is .Some(col) { Objc.set_layer_color(layer, Objc.cg_color(col)) }
+    }
+}
+
+priv fn part(rgb: u32, shift: u32) -> f64 { ((rgb >> shift) & 255u32).to_f64() / 255.0 }
+
+priv fn window_called(name: str) -> Option<Obj> needs { Objc } {
+    if std.os.target() is .MacOs {
+        let .Some(app) = Objc.app(Objc.app_class()) else { return .None }
+        let .Some(list) = Objc.windows(app) else { return .None }
+        for i in 0..Objc.count(list) {
+            let .Some(w) = Objc.at(list, i) else { continue }
+            let .Some(t) = Objc.title(w) else { continue }
+            if (Objc.utf8(t) ?? "") == name { return .Some(w) }
+        }
+    }
+    .None
 }

@@ -88,6 +88,7 @@ pub fn demo(view: str) -> App {
         "nothing" => a.query = "zebra crossing",
         "broken" => a.broken = "line 14: expected `=` after key `keys`",
         "paused" => a.paused = true,
+        "glass" => { a.glass = true; a.mock_glass = true; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "update" => a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" },
         "updating" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "byhand" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .ByHand, version: "10.14.125" } }

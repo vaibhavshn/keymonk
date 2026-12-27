@@ -39,6 +39,15 @@ The Homebrew cask is marked `auto_updates`, so `brew upgrade` leaves updating to
 macOS sees each version as a new app until releases are signed with an Apple Developer ID, so it may ask
 for permissions again after an update.
 
+## The glass sidebar
+
+On macOS 26 and later the sidebar is a pane of Liquid Glass, an `NSGlassEffectView` that macOS draws itself.
+It floats 8 points in from the window's edges and its corners follow the window's. Nothing else in the window
+is glass, and nothing is laid over it but the sidebar's own rows. Reduce Transparency and Increase Contrast
+apply to it as they do anywhere else.
+
+macOS 15 has no Liquid Glass, so the sidebar there is a plain colour.
+
 ## Files Keymonk didn't write
 
 - An action that can change things stays off until you've seen all of it and allowed it. Keymonk remembers
