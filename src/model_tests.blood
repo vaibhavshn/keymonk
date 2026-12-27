@@ -242,14 +242,38 @@ test "invisible characters in a command are shown" {
 
 test "every idea is complete and has its own keys" {
     let list = ideas(demo_empty())
-    assert list.len() > 8
+    assert list.len() > 35
     let a = demo_empty()
+    let added: u64 = 0
+    let seen: Vec<str> = []
     for i in 0..list.len() {
-        assert list[i].action.problem().is_empty()
+        let x = list[i].item
+        let keys = match x.keys { .Some(c) => c.words(), .None => "" }
+        assert !keys.is_empty() && !seen.contains(keys) && (x.leader.is_empty() || !seen.contains(x.leader))
+        seen.push(keys)
+        if !x.leader.is_empty() { seen.push(x.leader.clone()) }
         update(mut a, Msg.AddIdea { index: i })
-        assert a.items[i].keys.is_some() && !a.items[i].leader.is_empty()
+        if list[i].ask {
+            // It opens to be finished, and nothing is added yet.
+            assert a.page == Page.Edit && a.items.len() == added && a.draft.keys == x.keys
+            a.page = .Ideas
+            a.pick = .Nothing
+            continue
+        }
+        assert x.action.problem().is_empty()
+        added += 1
+        assert a.items.len() == added && a.items[added - 1].keys == x.keys && ideas(a)[i].had
     }
-    assert a.review_count() == 0
+    assert added > 25 && a.review_count() == 0
+}
+
+test "ideas keep away from keys that are taken" {
+    let a = demo_empty()
+    let first = ideas(a)[0].item
+    let mine = keymonk.store.Shortcut { uid: 90u32, on: true, keys: first.keys, leader: first.leader.clone(), action: keymonk.actions.Action { kind: .VolumeUp } }
+    a.items.push(mine)
+    let now = ideas(a)[0].item
+    assert now.action.fingerprint() == first.action.fingerprint() && now.keys.is_some() && now.keys != first.keys && now.leader != first.leader
 }
 
 test "steps are added, changed, moved and deleted" {
@@ -348,4 +372,41 @@ test "a profile can be typed when macOS hides the browser's list" {
     update(mut a, Msg.PickTypedProfile)
     assert a.pick == Pick.Nothing && a.draft.action.kind == keymonk.actions.Kind.NewWindow && a.draft.action.profile == "Profile 1"
     assert a.draft.title() == "New Profile 1 window in Google Chrome"
+}
+
+test "a script that changes needs a new OK, and the old one doesn't come back" {
+    let a = demo_empty()
+    let act = keymonk.actions.Action { kind: .RunScript, value: "~/tidy.sh" }
+    a.scripts = [Script { path: "~/tidy.sh", sum: "one" }]
+    a.items.push(keymonk.store.Shortcut { uid: 1u32, on: true, action: act.clone() })
+    assert !a.is_allowed(act) && !a.script_changed(act)
+    update(mut a, Msg.Allow { uid: 1u32 })
+    assert a.is_allowed(act) && a.live(a.items[0]) && a.allowed.len() == 1
+    // The same shortcut, with other words in the file.
+    a.scripts[0].sum = "two"
+    assert !a.live(a.items[0]) && a.script_changed(act) && a.review_count() == 1
+    update(mut a, Msg.Allow { uid: 1u32 })
+    assert a.is_allowed(act) && a.allowed.len() == 1
+    a.scripts[0].sum = "one"
+    assert !a.is_allowed(act)
+    // A chain asks again too when one of its scripts changes.
+    let c = keymonk.actions.Action { kind: .Chain, steps: [keymonk.actions.Action { kind: .Mute }, act.clone()] }
+    a.allowed = [a.approval(c)]
+    assert a.is_allowed(c)
+    a.scripts[0].sum = ""
+    assert !a.is_allowed(c)
+    // What 0.7.0 remembered said nothing about the contents.
+    a.allowed = [act.fingerprint()]
+    assert !a.is_allowed(act) && a.script_changed(act)
+}
+
+test "macOS is only asked for the profiles again after a visit to its settings" {
+    let a = demo_empty()
+    a.page = .Edit
+    a.pick = .Profile
+    a.profiles_blocked = true
+    update(mut a, Msg.OpenPane { pane: .Automation })
+    assert !a.allowing
+    update(mut a, Msg.OpenPane { pane: .Files })
+    assert a.allowing
 }

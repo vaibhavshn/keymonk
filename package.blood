@@ -43,6 +43,9 @@ Package {
             "superview", "convertRect:toView:",
             // What's running, in the menu.
             "removeItem:", "insertItem:atIndex:", "sectionHeaderWithTitle:", "setSubmenu:",
+            // The clipboard, kept while a snippet is pasted.
+            "NSPasteboard", "generalPasteboard", "changeCount", "clearContents", "pasteboardItems", "writeObjects:",
+            "NSPasteboardItem", "types", "dataForType:", "setData:forType:", "setString:forType:", "NSMutableArray", "addObject:",
             // Clicks on the menu bar icon, its menu, and coming to the front.
             "timestamp", "NSEvent", "pressedMouseButtons", "mouseLocation", "NSProcessInfo", "processInfo", "systemUptime",
             "window", "frame", "popUpMenuPositioningItem:atLocation:inView:", "isMiniaturized", "deminiaturize:",

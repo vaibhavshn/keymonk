@@ -35,7 +35,7 @@ meaning anything. With groups, the first key picks a subject and the second key 
 
 ## Setting it up
 
-- **Leader keys page:** groups become headings with their shortcuts under them. "New group" asks for a name, a key
+- **Leader key page:** groups become headings with their shortcuts under them. "New group" asks for a name, a key
   and an icon.
 - **Editing a shortcut:** the line "or `⌥K` then `H`" gets a menu in the middle: "or `⌥K` then `W Windows` then
   `H`". The menu ends with "New group".
@@ -80,7 +80,7 @@ you already use that letter, your group stays and the imported shortcuts join it
 
 1. The file: read, write, import, and tests for old files and broken ones.
 2. The panel: groups, back, search across groups, keeping it open, a group's own shortcut.
-3. The Leader keys page and the menu in the editor.
+3. The Leader key page and the menu in the editor.
 4. README, `docs/shortcuts-file.md`, pictures.
 
 ## Done when

@@ -20,7 +20,7 @@ pub struct Running {
 const MOST_OUTPUT: u64 = 20_000_000
 
 /// Something that's over this soon was never worth showing.
-const SHOW_AFTER: u64 = 600_000_000u64
+pub const SHOW_AFTER: u64 = 600_000_000u64
 
 /// How long a stopped command has to end by itself.
 const PATIENCE: u64 = 8_000_000_000u64
@@ -45,7 +45,7 @@ pub fn running_now(jobs: Vec<Job>, now: u64) -> Vec<Running> {
 /// Whether two lists show the same things, leaving out the lines that were printed.
 pub fn same_running(a: Vec<Running>, b: Vec<Running>) -> bool {
     if a.len() != b.len() { return false }
-    for i in 0..a.len() { if a[i].id != b[i].id || a[i].stopping != b[i].stopping { return false } }
+    for i in 0..a.len() { if a[i].id != b[i].id || a[i].stopping != b[i].stopping || a[i].detail != b[i].detail { return false } }
     true
 }
 

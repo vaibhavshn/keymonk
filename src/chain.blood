@@ -1,12 +1,15 @@
 /// Several actions on one shortcut, and pasting a snippet: things that take more than one moment.
 namespace keymonk
 
-/// A step that's still going after this long keeps going, and the next one starts.
-pub const STEP_PATIENCE: u64 = 5_000_000_000u64
+/// How long an app that a step opens has to come to the front.
+pub const FRONT_PATIENCE: u64 = 20_000_000_000u64
 
 /// A shortcut with several steps, while it runs.
 pub struct Chain {
     pub on: bool = false
+    /// Its number on the Running page.
+    pub id: u32 = 0u32
+    pub started: u64 = 0
     pub name: str = ""
     pub steps: Vec<keymonk.actions.Action> = []
     /// How many steps have started.
@@ -16,31 +19,94 @@ pub struct Chain {
     pub tag: u32 = 0u32
     /// The app that has to come to the front before the next step, or "".
     pub front: str = ""
+    /// The app the steps so far were about, where a snippet goes. "" when a step may have brought up another.
+    pub into: str = ""
+    /// A step's keys or text couldn't go where they belong.
+    pub stuck: bool = false
 }
 
 @derive(Eq)
-pub enum Turn { Wait, Next, Over, Failed }
+pub enum Turn {
+    Wait
+    Next
+    Over
+    Failed
+    /// The app a step opened never came to the front, and what's left would type into another one.
+    Late
+}
 
 /// What to do about a chain now. `pressing` says keys or a snippet are still on their way, `busy`
 /// that the step's program still runs, `failed` that it went wrong, and `front` names the app in front.
 pub fn Chain.turn(c: Chain, now: u64, pressing: bool, busy: bool, failed: bool, front: str) -> Turn {
-    if failed { return .Failed }
-    if c.at > 0 && now < c.since + STEP_PATIENCE {
+    if failed || c.stuck { return .Failed }
+    if c.at > 0 {
         if pressing || busy { return .Wait }
         // An app is open before it's in front, and the next step may type into it.
-        if !c.front.is_empty() && front != c.front { return .Wait }
+        if !c.front.is_empty() && front != c.front {
+            if now < c.since + FRONT_PATIENCE { return .Wait }
+            for i in c.at..c.steps.len() { if c.steps[i].kind == keymonk.actions.Kind.PasteText { return .Late } }
+        }
     }
     if c.at >= c.steps.len() { Turn.Over } else { Turn.Next }
+}
+
+/// Starting a step: which app has to come to the front, and which one text belongs in from here on.
+pub fn Chain.expect(mut c: Chain, act: keymonk.actions.Action) {
+    c.front = ""
+    match act.kind {
+        .OpenApp | .NewTab | .NewWindow | .OpenUrl | .OpenPath => { c.front = act.app_id.clone(); c.into = act.app_id.clone() }
+        .PressKeys => c.into = act.app_id.clone(),
+        // These can bring up anything.
+        .QuitApp | .RunCommand | .RunScript | .RunShortcut | .MissionControl | .Screenshot | .Chain => c.into = "",
+        _ => {}
+    }
+}
+
+/// The chain as one of the things that run, or None when there isn't one.
+pub fn Chain.line(c: Chain) -> Option<Running> {
+    if !c.on || c.at == 0 { return .None }
+    let act = c.steps[c.at - 1]
+    .Some(Running { id: c.id, name: c.name.clone(), detail: "Step ${c.at} of ${c.steps.len()}: ${act.default_name()}", kind: .Chain, since: c.started })
 }
 
 /// A snippet on its way into the app in front.
 pub struct Paste {
     pub on: bool = false
     pub text: str = ""
-    /// What was on the clipboard, to put back.
-    pub was: Option<str> = .None
+    /// The app it's for, or "" for whichever is in front.
+    pub into: str = ""
+    pub app: str = ""
     pub pressed: bool = false
     pub at: u64 = 0
+    /// The chain it was for has been stopped.
+    pub called_off: bool = false
+    /// Everything that was on the clipboard, to put back.
+    pub held: bool = false
+    pub kept: keymonk.mac.Kept = keymonk.mac.Kept {}
+    /// The same as plain text, for anywhere but a Mac.
+    pub was: str = ""
+    /// Snippets asked for while this one was on its way.
+    pub next: Vec<Snippet> = []
+}
+
+pub struct Snippet { pub text: str, pub into: str = "", pub app: str = "" }
+
+pub fn Paste.add(mut p: Paste, move s: Snippet, now: u64) {
+    if p.on { p.next.push(s); return }
+    p = Paste { on: true, text: s.text, into: s.into, app: s.app, at: now }
+}
+
+/// Moves on to the next snippet, still holding on to what was on the clipboard before the first.
+pub fn Paste.turn(mut p: Paste, now: u64) -> bool {
+    if p.next.is_empty() { return false }
+    let s = p.next[0].clone()
+    let _ = p.next.try_remove(0)
+    p.text = s.text.clone()
+    p.into = s.into.clone()
+    p.app = s.app.clone()
+    p.pressed = false
+    p.at = now
+    true
 }
 
 /// Reads the names of the person's Apple Shortcuts. Asking takes the Mac up to a second or two, so it

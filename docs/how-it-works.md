@@ -41,10 +41,14 @@ ending: `osascript` for AppleScript, `python3`, `node`, `ruby`, `bash`, and `zsh
 
 ## Several steps, and pasting
 
-- **Steps** wait for each other: for a command to end, or for an app to be in front. One that's still busy after
-  five seconds keeps going while the next one starts. If one fails, the rest don't run.
-- **Paste a snippet** puts the text on the clipboard, presses Command V, and puts back the text that was there about
-  half a second later. A picture or a file that was on the clipboard isn't put back.
+- **Steps** wait for each other: for a command to end, however long that takes, or for an app to be in front. A step
+  can be told not to be waited for, as for a server. If one fails, the rest don't run, and Stop on the Running page
+  ends the whole list.
+- **Text goes only where it belongs.** When a step opens an app and a later one pastes, that app has to be in front.
+  If it isn't there within 20 seconds, the rest doesn't run.
+- **Paste a snippet** puts the text on the clipboard, presses Command V, and puts everything that was there back about
+  half a second later: text, pictures and files, with the marks password managers leave. If you copy something in
+  between, that stays instead. The snippet is marked so that clipboard history apps leave it out.
 - **Lock the screen** uses the call behind the Apple menu's own item, which Apple doesn't document. It needs no
   permission.
 - **Do Not Disturb** goes through an Apple Shortcut, because macOS gives other apps no way to switch it.
@@ -54,12 +58,16 @@ ending: `osascript` for AppleScript, `python3`, `node`, `ruby`, `bash`, and `zsh
 Ten seconds after it starts, and then once a day, Keymonk asks GitHub for the newest release. A newer one
 is downloaded to `~/Library/Caches/app.keymonk.Keymonk.update`, and it's only offered when:
 
-- the file comes from this project's releases and matches the SHA-256 checksum GitHub lists for it
+- the release is signed with Keymonk's release key, for exactly that version and download. The key isn't on
+  GitHub, so getting into the GitHub account isn't enough to send people an update
+- the file comes from this project's releases and matches the checksum that was signed
 - it unpacks to Keymonk, in the version the release promised
 - `codesign` finds nothing changed since it was signed
 
 Choosing to restart moves the old app aside, puts the new one in its place and opens it. If macOS doesn't
 allow that, the old one goes back and Keymonk shows the new copy in the Finder.
+
+A release that isn't signed is only mentioned, with the Homebrew command that gets it.
 
 The Homebrew cask is marked `auto_updates`, so `brew upgrade` leaves updating to Keymonk.
 
@@ -79,6 +87,10 @@ macOS 15 has no Liquid Glass, so the sidebar there is a plain colour.
 
 - An action that can change things stays off until you've seen all of it and allowed it. Keymonk remembers
   a fingerprint of it in `~/Library/Application Support/Keymonk/allowed`.
+- For a script that includes what's in the file. When the script changes, its shortcut stops until you've
+  looked at it again, and it's checked once more at the moment it runs.
+- Keymonk is signed with macOS's hardened runtime, which keeps other programs from loading their code into it
+  and using the permissions you gave it.
 - Imported shortcuts arrive switched off and can't take keys you already use.
 - A file Keymonk can't read is left alone, and your last working shortcuts stay on.
 

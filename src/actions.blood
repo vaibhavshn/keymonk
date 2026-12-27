@@ -37,6 +37,9 @@ pub fn all() -> Vec<Kind> {
      .RunScript, .RunShortcut, .PasteText, .CopyText, .PressKeys]
 }
 
+/// Whether it can go on for any length of time, so that a chain needs telling whether to wait for it.
+pub fn Kind.lingers(k: Kind) -> bool { match k { .RunCommand | .RunScript | .RunShortcut => true, _ => false } }
+
 /// The word used in the shortcuts file.
 pub fn Kind.id(k: Kind) -> str {
     match k {
@@ -198,6 +201,8 @@ pub struct Action {
     pub profile_name: str = ""
     /// What a chain does, in order. A chain can't hold another chain.
     pub steps: Vec<Action> = []
+    /// For a step: the next one starts without waiting for this to end, as after a server.
+    pub no_wait: bool = false
 }
 
 /// One thing for the app to do now.
@@ -436,8 +441,17 @@ pub fn Action.fingerprint(a: Action) -> str {
         b.push_byte(':')
         b.push_str(part)
     }
+    if a.no_wait && a.kind.lingers() { b.push_str("no-wait") }
     for s in a.steps { b.push_byte('+'); b.push_str(s.fingerprint()) }
     hex(std.crypto.sha256(b.view_of()))
+}
+
+/// The script files it runs, in order.
+pub fn Action.scripts(a: Action) -> Vec<str> {
+    if a.kind == Kind.RunScript { return [a.value.trim()] }
+    let out: Vec<str> = []
+    if a.kind == Kind.Chain { for s in a.steps { if s.kind == Kind.RunScript { out.push(s.value.trim()) } } }
+    out
 }
 
 pub fn hex(sum: [u8]) -> str {

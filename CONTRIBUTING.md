@@ -50,6 +50,7 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 | File | What it holds |
 |---|---|
 | `src/keys.blood` | Shortcuts as text, as macOS key codes and as keycaps |
+| `src/chain.blood`, `src/ideas.blood` | Lists of steps and pasting, and the Ideas page |
 | `src/actions.blood` | What each action does, planned as exact steps before anything runs |
 | `src/browsers.blood` | Browser profiles |
 | `src/store.blood` | The shortcuts file and clash checks |
@@ -83,6 +84,12 @@ the cask in [homebrew-tap](https://github.com/vaibhavshn/homebrew-tap).
 1. On `dev`, raise the version in `package.blood`, `src/model.blood` and `assets/Info.plist`.
    `tools/version.sh` checks that they agree.
 2. Merge `dev` into `main`.
+3. When the release is out, run `tools/sign-release.sh 0.8.0` on your own Mac, with its version.
+
+Keymonk's own updates only take a release signed with the key that's built into the app. Make that key once with
+`tools/sign-release.sh --new-key`, commit the change it makes to `src/updates.blood`, and keep a backup of
+`~/.ssh/keymonk-release` somewhere that isn't GitHub. Until the app has a key, and for any release you don't sign,
+Keymonk only says that a new version is out and how to get it with Homebrew.
 
 The release lists every commit since the last one, with a link to its pull request or commit and to the issues it
 closes, so write commit titles for the people who read them. Changes to the app come first, then the website, then

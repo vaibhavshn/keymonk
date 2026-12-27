@@ -1,0 +1,141 @@
+/// Shortcuts to add with one click, built from the apps this Mac has.
+namespace keymonk
+
+pub struct Idea {
+    pub item: keymonk.store.Shortcut
+    /// What it does, where the action's own words don't say it well.
+    pub about: str = ""
+    /// It needs something only the person knows, so it opens as a new shortcut to finish.
+    pub ask: bool = false
+    /// They have one that does this already.
+    pub had: bool = false
+}
+
+pub fn Idea.detail(i: Idea) -> str { if i.about.is_empty() { i.item.action.detail() } else { i.about.clone() } }
+
+const TERMINALS: Vec<str> = ["com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.github.wez.wezterm", "com.apple.Terminal"]
+const BROWSERS: Vec<str> = ["com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "org.mozilla.firefox", "com.microsoft.edgemac", "com.vivaldi.Vivaldi", "com.apple.Safari"]
+const EDITORS: Vec<str> = ["com.todesktop.230313mzl4w4u92", "dev.zed.Zed", "com.microsoft.VSCode", "com.sublimetext.4", "com.jetbrains.intellij", "com.apple.dt.Xcode"]
+/// One app of each kind is plenty. The letter is the key it would like.
+const APPS: Vec<(str, Vec<str>)> = [
+    ("c", ["com.tinyspeck.slackmacgap", "com.microsoft.teams2", "com.hnc.Discord"]),
+    ("w", ["net.whatsapp.WhatsApp", "ru.keepcoder.Telegram", "org.whispersystems.signal-desktop", "com.apple.MobileSMS"]),
+    ("i", ["com.superhuman.electron", "com.readdle.SparkDesktop", "com.microsoft.Outlook", "com.apple.mail"]),
+    ("y", ["com.cron.electron", "com.flexibits.fantastical2.mac", "com.apple.iCal"]),
+    ("r", ["md.obsidian", "notion.id", "net.shinyfrog.bear", "com.apple.Notes"]),
+    ("p", ["com.spotify.client", "com.apple.Music"]),
+    ("u", ["com.figma.Desktop", "com.bohemiancoding.sketch3"]),
+    ("q", ["com.linear", "com.culturedcode.ThingsMac", "com.todoist.mac.Todoist", "com.apple.reminders"]),
+]
+
+const PLAIN: str = "export LANG=en_US.UTF-8; pbpaste | pbcopy"
+const HIDDEN: str = "case $$(defaults read com.apple.finder AppleShowAllFiles 2>/dev/null) in 1|[Tt]*|[Yy]*) on=false;; *) on=true;; esac; defaults write com.apple.finder AppleShowAllFiles -bool $$on; killall Finder"
+const ADDRESS: str = "(ipconfig getifaddr en0 || ipconfig getifaddr en1) | tr -d '\\n' | pbcopy"
+const TODAY: str = "date +%F | tr -d '\\n' | pbcopy"
+const PORT: str = "lsof -ti tcp:3000 -sTCP:LISTEN | xargs kill"
+
+priv fn does(kind: keymonk.actions.Kind) -> keymonk.actions.Action { keymonk.actions.Action { kind } }
+priv fn does_with(kind: keymonk.actions.Kind, value: str) -> keymonk.actions.Action { keymonk.actions.Action { kind, value: value.clone() } }
+priv fn on_app(kind: keymonk.actions.Kind, e: AppEntry) -> keymonk.actions.Action { keymonk.actions.Action { kind, app: e.name.clone(), app_id: e.id.clone() } }
+
+/// Gathers the ideas and finds free keys for each.
+struct Pad { a: App, out: Vec<Idea>, wants: Vec<str>, taken: Vec<str> }
+
+priv fn Pad.add(mut p: Pad, want: str, act: keymonk.actions.Action) { p.named(want, "", "", act) }
+
+priv fn Pad.named(mut p: Pad, want: str, name: str, about: str, act: keymonk.actions.Action) {
+    p.put(want, Idea { item: keymonk.store.Shortcut { name: name.clone(), action: act.clone() }, about: about.clone(), ask: !act.problem().is_empty() })
+}
+
+priv fn Pad.put(mut p: Pad, want: str, move i: Idea) {
+    if !i.ask {
+        let print = i.item.action.fingerprint()
+        for s in p.a.items { if s.action.fingerprint() == print { i.had = true; i.item.keys = s.keys; i.item.leader = s.leader.clone(); i.item.cap = s.cap.clone(); break } }
+    }
+    p.out.push(i)
+    p.wants.push(want.clone())
+}
+
+/// Gives idea `n` these keys, if they're free. With `led` the letter works after the leader key too.
+priv fn Pad.take(mut p: Pad, n: u64, mods: str, key: str, led: bool) -> bool {
+    // K is the leader itself.
+    if key.is_empty() || key == "k" || p.taken.contains("$mods$key") { return false }
+    let .Some(c) = keymonk.keys.parse("$mods+$key") else { return false }
+    if keymonk.store.clash(c, 0u32, p.a.items, p.a.set, p.a.system).is_some() { return false }
+    if led && keymonk.store.leader_clash(key, 0u32, p.a.items).is_some() { return false }
+    p.taken.push("$mods$key")
+    p.out[n].item.keys = .Some(c)
+    p.out[n].item.leader = if led { key.clone() } else { "" }
+    true
+}
+
+/// Every idea gets the letter it wants if that's free, and after that whatever is left.
+priv fn Pad.share_out(mut p: Pad) {
+    let still: Vec<u64> = []
+    for n in 0..p.out.len() { if !p.out[n].had && !p.take(n, "ctrl+alt", p.wants[n].clone(), true) { still.push(n) } }
+    let rest = "abcdefghijlmnopqrstuvwxyz1234567890"
+    for n in still {
+        let done = false
+        for i in 0..rest.len() { if p.take(n, "ctrl+alt", rest[i..i + 1].clone(), true) { done = true; break } }
+        if !done { for i in 0..rest.len() { if p.take(n, "ctrl+alt+shift", rest[i..i + 1].clone(), false) { break } } }
+    }
+}
+
+/// The first five are the ones a new person sees first.
+pub fn ideas(a: App) -> Vec<Idea> {
+    let p = Pad { a: a.clone(), out: [], wants: [], taken: [] }
+    let term = first_app(a, TERMINALS)
+    let browser = first_app(a, BROWSERS)
+    let editor = first_app(a, EDITORS)
+    if term is .Some(e) { p.add("t", on_app(.OpenApp, e)) }
+    if browser is .Some(e) { p.add("b", on_app(.OpenApp, e)) }
+    if editor is .Some(e) { p.add("e", on_app(.OpenApp, e)) }
+    if browser is .Some(e) { if keymonk.actions.tab_script(e.id).is_some() || keymonk.browsers.family(e.id) != keymonk.browsers.Family.Neither { p.add("n", on_app(.NewTab, e)) } }
+    p.add("d", does(.DarkMode))
+
+    // Apps and files
+    if first_app(a, ["com.apple.finder"]) is .Some(e) { p.add("f", on_app(.OpenApp, e)) }
+    for (want, ids) in APPS { if first_app(a, ids) is .Some(e) { p.add(want, on_app(.OpenApp, e)) } }
+    if term is .Some(e) { if keymonk.actions.window_script(e.id).is_some() { p.add("", on_app(.NewWindow, e)) } }
+    p.named("j", "Open Downloads", "", does_with(.OpenPath, "~/Downloads"))
+    if editor is .Some(e) {
+        p.put("v", Idea { ask: true, about: "Choose the folder, and it opens in ${e.name}.", item: keymonk.store.Shortcut { name: "Open a project in ${e.name}", action: on_app(.OpenPath, e) } })
+    }
+
+    // Browser
+    if browser is .Some(e) {
+        if keymonk.browsers.family(e.id) != keymonk.browsers.Family.Neither { p.put("w", Idea { ask: true, about: "Choose which one, such as Work.", item: keymonk.store.Shortcut { name: "Open a profile in ${e.name}", action: on_app(.NewWindow, e) } }) }
+    }
+    p.add("l", does_with(.OpenUrl, "http://localhost:3000"))
+    p.named("g", "Open your pull requests", "", does_with(.OpenUrl, "https://github.com/pulls"))
+    p.named("h", "Start a new document", "docs.new, in Google Docs", does_with(.OpenUrl, "https://docs.new"))
+    p.named("z", "Start a video call", "meet.new, in Google Meet", does_with(.OpenUrl, "https://meet.new"))
+
+    // System
+    p.add("a", does(.KeepAwake))
+    p.add("s", does(.Screenshot))
+    p.add("m", does(.Mute))
+    p.add("x", does(.LockScreen))
+    p.add("o", does(.DisplaySleep))
+    p.add("0", does(.DoNotDisturb))
+    p.add("9", does(.MissionControl))
+    p.add("8", does(.ScreenSaver))
+
+    // Scripts and text
+    if browser is .Some(b) { if editor is .Some(e) {
+        p.named("1", "Start work", "Opens ${e.name}, then ${b.name}.", keymonk.actions.Action { kind: .Chain, steps: [on_app(.OpenApp, e), on_app(.OpenApp, b)] })
+    } }
+    p.named("2", "Leave your desk", "Mutes the sound and locks the screen.", keymonk.actions.Action { kind: .Chain, steps: [does(.Mute), does(.LockScreen)] })
+    p.named("3", "Remove formatting from the clipboard", "What you paste next is plain text.", does_with(.RunCommand, PLAIN))
+    p.named("4", "Copy today's date", "Such as 2027-01-31.", does_with(.RunCommand, TODAY))
+    p.named("5", "Copy this Mac's address", "Its address on your network, for testing on a phone.", does_with(.RunCommand, ADDRESS))
+    p.named("6", "Show or hide hidden files", "Switches it in the Finder, which starts again.", does_with(.RunCommand, HIDDEN))
+    p.named("7", "Free up port 3000", "Ends the server that's still using it.", does_with(.RunCommand, PORT))
+    p.put("", Idea { ask: true, about: "Types it into whichever app you're in.", item: keymonk.store.Shortcut { name: "Paste your email address", action: does(.PasteText) } })
+    p.put("", Idea { ask: true, about: "Choose the folder it runs in.", item: keymonk.store.Shortcut { name: "Start your dev server", action: does_with(.RunCommand, "npm run dev") } })
+    p.put("", Idea { ask: true, about: "Choose one from your list.", item: keymonk.store.Shortcut { action: does(.RunShortcut) } })
+    p.put("", Idea { ask: true, about: "AppleScript, Python, Node, Ruby or shell.", item: keymonk.store.Shortcut { action: does(.RunScript) } })
+    p.share_out()
+    let Pad { out, .. } = move p
+    out
+}

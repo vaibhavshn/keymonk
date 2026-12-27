@@ -17,14 +17,43 @@ test "a step waits for the one before it" {
     assert c.turn(101 * S, false, false, false, "com.apple.finder") == Turn.Wait
     assert c.turn(101 * S, false, false, false, "dev.zed.Zed") == Turn.Next
     assert c.turn(101 * S, true, false, false, "dev.zed.Zed") == Turn.Wait
-    // Something that keeps running doesn't hold the rest up for ever.
-    assert c.turn(100 * S + STEP_PATIENCE, false, true, false, "") == Turn.Next
+    // A long build is waited for, however long it takes.
+    assert c.turn(9000 * S, false, true, false, "dev.zed.Zed") == Turn.Wait
+    // An app that never comes to the front doesn't hold up steps that don't need it there...
+    assert c.turn(100 * S + FRONT_PATIENCE, false, false, false, "com.apple.finder") == Turn.Next
+    // ...but text would land in another app.
+    c.steps.push(keymonk.actions.Action { kind: .PasteText, value: "hello" })
+    assert c.turn(100 * S + FRONT_PATIENCE - 1, false, false, false, "com.apple.finder") == Turn.Wait
+    assert c.turn(100 * S + FRONT_PATIENCE, false, false, false, "com.apple.finder") == Turn.Late
+    let _ = c.steps.try_remove(c.steps.len() - 1)
+    c.stuck = true
+    assert c.turn(101 * S, false, false, false, "dev.zed.Zed") == Turn.Failed
+    c.stuck = false
     // One that failed does.
     assert c.turn(101 * S, false, false, true, "dev.zed.Zed") == Turn.Failed
     c.at = 4
     c.front = ""
     assert c.turn(101 * S, false, true, false, "") == Turn.Wait
     assert c.turn(101 * S, false, false, false, "") == Turn.Over
+}
+
+test "a chain knows which app its text belongs in" {
+    let c = Chain { on: true, id: 7u32, name: "Say hi", started: 5 * S, steps: [
+        keymonk.actions.Action { kind: .OpenApp, app: "Slack", app_id: "com.tinyspeck.slackmacgap" },
+        keymonk.actions.Action { kind: .PasteText, value: "hi" },
+        keymonk.actions.Action { kind: .RunCommand, value: "open -a Notes" },
+    ] }
+    assert c.line().is_none()
+    c.at = 1
+    c.expect(c.steps[0])
+    assert c.front == "com.tinyspeck.slackmacgap" && c.into == c.front
+    c.at = 2
+    c.expect(c.steps[1])
+    assert c.front.is_empty() && c.into == "com.tinyspeck.slackmacgap"
+    c.at = 3
+    c.expect(c.steps[2])
+    assert c.into.is_empty()
+    if c.line() is .Some(r) { assert r.id == 7u32 && r.detail == "Step 3 of 3: Run open -a Notes" && r.kind == keymonk.actions.Kind.Chain && !r.can_open() } else { assert false }
 }
 
 test "scripts run the way they ask to, and the rest of the new actions plan" {

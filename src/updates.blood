@@ -7,6 +7,10 @@ namespace keymonk.updates
 
 pub const FEED: str = "https://api.github.com/repos/vaibhavshn/keymonk/releases/latest"
 pub const DOWNLOADS: str = "https://github.com/vaibhavshn/keymonk/releases/download/"
+/// The public half of the key that signs releases, in hex. The private half stays on the maintainer's own
+/// Mac, so getting into the GitHub account isn't enough to send people an update. While this is empty
+/// Keymonk says when a new version is out, but doesn't download it. `tools/sign-release.sh` fills it in.
+pub const RELEASE_KEY: str = ""
 pub const APP_ID: str = "app.keymonk.Keymonk"
 pub const DAY: u64 = 86_400_000_000_000u64
 
@@ -27,6 +31,8 @@ pub enum Stage {
     Failed
     /// Keymonk isn't in a place it can update, such as a build folder or a disk image.
     Unavailable
+    /// A newer version is out, but it isn't signed, so it can only come from Homebrew.
+    Unsigned
 }
 
 /// The part of this the pages read.
@@ -40,15 +46,51 @@ pub struct News {
 
 pub fn News.waiting(n: News) -> bool { n.stage == Stage.Ready || n.stage == Stage.ByHand }
 
-pub struct Release { pub version: str, pub url: str, pub sha: str }
+pub struct Release {
+    pub version: str
+    pub url: str
+    pub sha: str
+    /// Where its signature is, or "".
+    pub signed: str = ""
+}
 
 /// Where releases come from. Tests use a folder on this computer.
-pub struct Source { pub feed: str, pub downloads: str, pub protocol: str = "=https" }
+pub struct Source { pub feed: str, pub downloads: str, pub key: str, pub protocol: str = "=https" }
 
-pub fn github() -> Source { Source { feed: FEED, downloads: DOWNLOADS } }
+pub fn github() -> Source { Source { feed: FEED, downloads: DOWNLOADS, key: RELEASE_KEY } }
+
+// ---- signatures ----
+
+/// What gets signed: the version together with the download's checksum, so an old release can't be passed off as a new one.
+pub fn statement(version: str, sha: str) -> str { "keymonk release\n$version\n$sha\n" }
+
+/// Whether `signature`, in hex, was made with the private half of `key` for exactly this version and download.
+pub fn genuine(key: str, version: str, sha: str, signature: str) -> bool {
+    let k: Option<Vec<u8>> = try std.enc.hex_decode_vec(key)
+    let s: Option<Vec<u8>> = try std.enc.hex_decode_vec(signature.trim())
+    let .Some(k2) = k else { return false }
+    let .Some(s2) = s else { return false }
+    if k2.len() != 32 || s2.len() != 64 { return false }
+    let raw: [u8; 32] = [0u8; 32]
+    for i in 0..32u64 { raw[i] = k2[i] }
+    std.crypto.ed25519_verify_bytes(raw, sealed(statement(version, sha)), s2) is .Valid
+}
+
+/// What `ssh-keygen -Y sign -n keymonk-release` puts its signature on, which is how releases get signed.
+priv fn sealed(text: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_str("SSHSIG")
+    for part in ["keymonk-release", "", "sha512"] { b.push_u32_be(part.len().to_u32()); b.push_str(part) }
+    let sum = std.crypto.sha512(std.bytes.of_str(text))
+    b.push_u32_be(64u32)
+    for x in sum { b.push_byte(x) }
+    let out: Vec<u8> = []
+    for x in b.view_of() { out.push(x) }
+    out
+}
 
 @derive(Copy, Eq)
-priv enum Step { Rest, Ask, Fetch, Unpack, Verify }
+priv enum Step { Rest, Ask, Proof, Fetch, Unpack, Verify }
 
 pub struct Updater {
     priv from: Source
@@ -115,15 +157,20 @@ priv fn read_json(text: str, downloads: str) -> Option<Release> fails { std.json
     if numbers(version).is_none() { return .None }
     let .Some(assets) = top.opt_field("assets")? else { return .None }
     let name = "Keymonk-$version-arm64.zip"
+    let found: Option<Release> = .None
+    let signed = ""
     while assets.next_elem()? is .Some(x) {
-        if x.str_or("name", "")? != name { continue }
+        let called = x.str_or("name", "")?
+        if called == "$name.sig" { if x.str_or("browser_download_url", "")? == "$downloads$tag/$name.sig" { signed = "$downloads$tag/$name.sig" }; continue }
+        if called != name || found.is_some() { continue }
         let url = x.str_or("browser_download_url", "")?
         let digest = x.str_or("digest", "")?
         // Only this project's own downloads, and only with a checksum to hold them to.
         if url != "$downloads$tag/$name" || !digest.starts_with("sha256:") || digest.len() != 71 { return .None }
-        return .Some(Release { version, url, sha: digest[7..71].clone() })
+        found = .Some(Release { version: version.clone(), url, sha: digest[7..71].clone() })
     }
-    .None
+    let .Some(r) = found else { return .None }
+    .Some(Release { version: r.version, url: r.url, sha: r.sha, signed })
 }
 
 /// Whether an unpacked copy says it's Keymonk, in the version the release promised.
@@ -193,11 +240,25 @@ pub fn Updater.tick(mut u: Updater, mut n: News, now: u64, on: bool, current: st
                 let _ = try std.sys.Fs.remove_tree(u.dir)
                 return true
             }
-            n.stage = .Downloading
             n.version = r2.version.clone()
-            let args = curl(u.from, "600", "200000000", "${u.dir}/Keymonk.zip", r2.url)
+            if u.from.key.is_empty() || r2.signed.is_empty() {
+                u.step = .Rest
+                u.asked = false
+                n.stage = .Unsigned
+                let _ = try std.sys.Fs.remove_tree(u.dir)
+                return true
+            }
+            n.stage = .Downloading
+            let args = curl(u.from, "20", "4096", "${u.dir}/Keymonk.sig", r2.signed)
             u.found = .Some(r2)
-            u.run(mut n, Step.Fetch, "/usr/bin/curl", args)
+            u.run(mut n, Step.Proof, "/usr/bin/curl", args)
+        }
+        .Proof => {
+            if !ok { u.fail(mut n, "The download didn't finish. Keymonk will try again."); return true }
+            let sig = std.sys.Fs.read_text("${u.dir}/Keymonk.sig") ?? ""
+            let (good, url) = match u.found { .Some(r) => (genuine(u.from.key, r.version, r.sha, sig), r.url.clone()), .None => (false, "") }
+            if !good { u.fail(mut n, "The new version isn't signed by Keymonk's maker, so Keymonk left it alone."); return true }
+            u.run(mut n, Step.Fetch, "/usr/bin/curl", curl(u.from, "600", "200000000", "${u.dir}/Keymonk.zip", url))
         }
         .Fetch => {
             if !ok { u.fail(mut n, "The download didn't finish. Keymonk will try again."); return true }

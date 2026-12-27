@@ -72,6 +72,12 @@ test "approvals are kept in their own file" {
         let f = (keymonk.actions.Action { kind: .RunCommand, value: "ls" }).fingerprint()
         assert write_allowed(p, [f.clone()])
         assert read_allowed(p).len() == 1 && read_allowed(p)[0] == f
+        // One for a script also says what was in the script.
+        let a = keymonk.demo_empty()
+        a.scripts = [keymonk.Script { path: "~/x.sh", sum: "s" }]
+        let script = a.approval(keymonk.actions.Action { kind: .RunScript, value: "~/x.sh" })
+        assert write_allowed(p, [f.clone(), "not one", script.clone()])
+        assert read_allowed(p) == [f.clone(), script]
         let q = paths("/Users/v", "", "", true)
         assert q.file == "/Users/v/.config/keymonk/shortcuts.toml" && q.approved == "/Users/v/Library/Application Support/Keymonk/allowed"
     }
@@ -97,6 +103,22 @@ test "a chain and a snippet with several lines survive a save" {
         ok = ok && file.items[0].action.fingerprint() == items[0].action.fingerprint()
     }
     assert ok
+}
+
+test "a step that isn't waited for stays that way, and only where it means something" {
+    let act = keymonk.actions.Action { kind: .Chain, steps: [
+        keymonk.actions.Action { kind: .RunCommand, value: "npm start", no_wait: true },
+        keymonk.actions.Action { kind: .RunCommand, value: "make" },
+        keymonk.actions.Action { kind: .Mute, no_wait: true },
+    ] }
+    let text = write(Settings.fresh(), [Shortcut { on: true, action: act.clone() }])
+    assert text.split("wait = false").len() == 2
+    if parse(text) is .Ok { file } {
+        let s = file.items[0].action.steps
+        assert s[0].no_wait && !s[1].no_wait && !s[2].no_wait
+        assert file.items[0].action.fingerprint() == act.fingerprint()
+        assert s[0].fingerprint() != (keymonk.actions.Action { kind: .RunCommand, value: "npm start" }).fingerprint()
+    } else { assert false }
 }
 
 test "a chain with a step nobody knows isn't half done" {

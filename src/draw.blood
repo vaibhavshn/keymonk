@@ -73,7 +73,7 @@ priv fn sidebar(a: App, page: Theme, mut v: ui.View<Msg>) {
     v.row("side", ui.Box { w: px(side_w(a)), h: .Fill, style: st, pad: ui.Insets { left: inset, bottom: inset } }) { mut v =>
         v.col("in", ui.Box { w: px(if float { side_in(a) } else { side_in(a) - 1.0 }), h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: HEAD_H, bottom: if float { 10.0 } else { 12.0 } }, gap: 2.0 }) { mut v =>
             side_item(a, t, mut v, "all", "list", "All shortcuts", .List, a.items.len(), false)
-            side_item(a, t, mut v, "leader", LEADER_ICON, "Leader keys", .Leader, 0, false)
+            side_item(a, t, mut v, "leader", LEADER_ICON, "Leader key", .Leader, 0, false)
             let n = a.review_count()
             if n > 0 { side_item(a, t, mut v, "review", "shield-alert", "Needs review", .Review, n, true) }
             let busy = a.running.len()
@@ -342,8 +342,8 @@ priv fn inset_line(t: Theme, mut v: ui.View<Msg>, i: u64) {
 
 // ---- ideas ----
 
-priv fn idea_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, s: keymonk.store.Shortcut, w: f32) {
-    let had = a.has_action(s.action)
+priv fn idea_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, x: Idea, w: f32) {
+    let s = x.item
     v.row_at("idea", i, ui.Box { w: .Fill, h: px(46.0), align: .Center, gap: 11.0, pad: ui.Insets { left: 11.0, right: 11.0 } }) { mut v =>
         face(a, mut v, "f", s.action, 26.0, false)
         let caps = caps_of(s)
@@ -351,12 +351,12 @@ priv fn idea_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, s: keymonk.store
         let room = std.num.max(30.0, w - 24.0 - 30.0 - 36.0 - 6.0 - kw - 64.0)
         v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
             txf(mut v, "n", s.title(), c(t.text), FONT, ui.FACE_MEDIUM, room)
-            txf(mut v, "d", s.action.detail(), c(t.faint), 11.0, ui.FACE_REGULAR, room)
+            txf(mut v, "d", x.detail(), c(t.faint), 11.0, ui.FACE_REGULAR, room)
         }
         keycaps(t, mut v, "k", caps, false, false)
         v.row("b", ui.Box { w: px(64.0), align: .Center, justify: .End }) { mut v =>
-            if had { v.row("ok", ui.Box { w: .Hug, h: px(BUTTON_H), align: .Center, gap: 5.0 }) { mut v => icon(mut v, "i", "check", 13.0, c(t.good)); tx(mut v, "t", "Added", c(t.dim), 11.5, ui.FACE_MEDIUM) } }
-            else { button(t, mut v, "add", "Add", "", Look.Plain, Msg.AddIdea { index: i }) }
+            if x.had { v.row("ok", ui.Box { w: .Hug, h: px(BUTTON_H), align: .Center, gap: 5.0 }) { mut v => icon(mut v, "i", "check", 13.0, c(t.good)); tx(mut v, "t", "Added", c(t.dim), 11.5, ui.FACE_MEDIUM) } }
+            else { button(t, mut v, "add", if x.ask { "Set up" } else { "Add" }, "", Look.Plain, Msg.AddIdea { index: i }) }
         }
     }
 }
@@ -364,9 +364,24 @@ priv fn idea_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, s: keymonk.store
 priv fn ideas_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     head(a, t, mut v, "Ideas", false, 0.0) { mut _v => }
     body(a, mut v, "ideas", 620.0, 14.0) { mut v, w =>
-        para(mut v, "p", "Useful shortcuts for the apps on this Mac. You can change the keys after you add one.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        para(mut v, "p", "Useful shortcuts for the apps on this Mac. You can change the keys after you add one. Set up asks for the part only you know.", c(t.dim), FONT, ui.FACE_REGULAR, w)
         let list = ideas(a)
-        panel(t, mut v, "list") { mut v => for i in 0..list.len() { if i > 0 { inset_line(t, mut v, i) }; idea_row(a, t, mut v, i, list[i], w - 2.0) } }
+        let n: u64 = 0
+        for sec in SECTIONS {
+            n += 1
+            v.col_at("sec", n, ui.Box { w: .Fill, gap: 7.0, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                heading(t, mut v, "h", sec.title())
+                panel(t, mut v, "list") { mut v =>
+                    let first = true
+                    for i in 0..list.len() {
+                        if list[i].item.action.section() != sec { continue }
+                        if !first { inset_line(t, mut v, i) }
+                        first = false
+                        idea_row(a, t, mut v, i, list[i], w - 2.0)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -376,7 +391,7 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     head(a, t, mut v, "Needs review", false, 0.0) { mut _v => }
     body(a, mut v, "review", 620.0, 14.0) { mut v, w =>
         if a.review_count() == 0 { para(mut v, "none", "Nothing is waiting. New commands that arrive from a file or an import show up here before they can run.", c(t.dim), FONT, ui.FACE_REGULAR, w); return }
-        para(mut v, "p", "These came from a file and can change things on your Mac. Read what each one does, and allow only what you recognise.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        para(mut v, "p", "These can change things on your Mac, and are new or have changed. Read what each one does, and allow only what you recognise.", c(t.dim), FONT, ui.FACE_REGULAR, w)
         for i in 0..a.items.len() {
             let s = a.items[i]
             if a.is_allowed(s.action) { continue }
@@ -394,14 +409,15 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
                 let code = v.style(ui.Style { bg: .Some(ov(t, 0.05)), radius: 7.0 })
                 v.col("c", ui.Box { w: .Fill, gap: 4.0, style: code, pad: ui.Insets.xy(11.0, 9.0) }) { mut v =>
-                    review_lines(t, mut v, s.action, w)
+                    review_lines(a, t, mut v, s.action, w)
                     for i in 0..s.action.steps.len() {
                         v.col_at("step", i, ui.Box { w: .Fill, gap: 3.0, pad: ui.Insets { top: if i == 0 { 0.0 } else { 6.0 } } }) { mut v =>
                             tx(mut v, "n", "${i + 1}. ${s.action.steps[i].kind.title()}", c(t.dim), 11.0, ui.FACE_MEDIUM)
-                            review_lines(t, mut v, s.action.steps[i], w)
+                            review_lines(a, t, mut v, s.action.steps[i], w)
                         }
                     }
                 }
+                if a.script_changed(s.action) { note(t, mut v, "changed", "info", "You allowed this before, but the script has changed since, or Keymonk hadn't looked inside it yet.", t.dim, w - 28.0) }
                 v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
                     button(t, mut v, "ok", "Allow and turn on", "shield-check", Look.Main, Msg.Allow { uid: s.uid })
                     button(t, mut v, "no", "Delete", "trash-2", Look.Plain, Msg.Remove { uid: s.uid })
@@ -412,8 +428,17 @@ priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
 }
 
 /// The whole command, however long: nothing may hide behind an ellipsis here.
-priv fn review_lines(t: Theme, mut v: ui.View<Msg>, x: keymonk.actions.Action, w: f32) {
+priv fn review_lines(a: App, t: Theme, mut v: ui.View<Msg>, x: keymonk.actions.Action, w: f32) {
     if x.kind != keymonk.actions.Kind.Chain && !x.value.is_empty() { para_max(mut v, "v", visible(x.value), c(t.text), 11.0, ui.FACE_MONO, w - 50.0, 400) }
+    if x.kind == keymonk.actions.Kind.RunScript {
+        let f = a.script(x.value.trim())
+        if f.sum.is_empty() { para(mut v, "none", "Keymonk can't read this file right now.", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+        else if f.text.trim().is_empty() { para(mut v, "bin", "This is a program, not text, so Keymonk can't show what's in it.", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+        else {
+            para_max(mut v, "body", visible(f.text), c(t.dim), 11.0, ui.FACE_MONO, w - 50.0, 60)
+            if !f.whole || f.text.split("\n").len() > 60 { para(mut v, "more", "There's more in the file than fits here.", c(t.warn), 11.0, ui.FACE_REGULAR, w - 50.0) }
+        }
+    }
     if !x.folder.trim().is_empty() { para(mut v, "in", "Runs in ${visible(x.folder)}", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
     if !x.app_id.is_empty() { para(mut v, "app", "App: ${visible(x.app)} (${visible(x.app_id)})", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
 }

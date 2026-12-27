@@ -82,8 +82,11 @@ value = "docker compose up -d"
 folder = "~/code/shop"
 ```
 
+Each step waits until the one before it is done. With `wait = false` on a `run-command`, `run-script` or
+`run-shortcut`, the next one starts right away, which is what a server needs.
+
 ## What needs your OK
 
 Commands, scripts, Apple Shortcuts, pasted text, key presses, files and links that don't start with `http` stay off until you
-allow them in Keymonk, even with `on = true`. Changing one letter asks again. What you've allowed is kept
+allow them in Keymonk, even with `on = true`. Changing one letter asks again, and so does a change inside a script. What you've allowed is kept
 apart from this file, so sharing the file never shares your approval.

@@ -2,9 +2,27 @@ namespace keymonk.updates
 
 const SHA: str = "4b4ce3c05c8e6e7afe7b4bdacf8fa958f66fd1f0b697d2b60f236841ab323275"
 
+/// A key only these tests use.
+const SEED: [u8; 32] = [7u8; 32]
+priv fn test_key() -> str { keymonk.actions.hex(std.crypto.ed25519_public(SEED)) }
+priv fn sign(version: str, sha: str) -> str { keymonk.actions.hex(std.crypto.ed25519_sign_bytes(SEED, sealed(statement(version, sha)))) }
+
+test "only the maintainer's signature on this version and download counts" {
+    let good = sign("0.8.0", SHA)
+    assert genuine(test_key(), "0.8.0", SHA, good) && genuine(test_key(), "0.8.0", SHA, "$good\n")
+    // Made on a Mac by tools/sign-release.sh, with a key that was thrown away.
+    assert genuine("df41d49d44d18deecdd06bdee5820937eb05b53f8bef25998dcfa83a3b665d89", "0.8.0", SHA, "3b278fd7d16b4442cb842938814651522fb99a2ddac18a0d4d2cc8cf2edb0a5e9c72e02b358c74c21a290c99cb21894e37c9b446e5c00e16b7fe6da7cfa69a07")
+    // An old release under a new number, another download, another key, or a signature cut short.
+    assert !genuine(test_key(), "0.9.0", SHA, good)
+    assert !genuine(test_key(), "0.8.0", "5${SHA[1..64]}", good)
+    assert !genuine(keymonk.actions.hex(std.crypto.ed25519_public([8u8; 32])), "0.8.0", SHA, good)
+    for bad in ["", "zz", good[0..126].clone(), "${good}00"] { assert !genuine(test_key(), "0.8.0", SHA, bad) }
+    for key in ["", "abc", test_key()[0..62].clone()] { assert !genuine(key, "0.8.0", SHA, good) }
+}
+
 priv fn answer(tag: str, base: str, sha: str, more: str) -> str {
     let name = "Keymonk-${if tag.starts_with("v") { tag[1..tag.len()].clone() } else { tag.clone() }}-arm64.zip"
-    "{\"tag_name\": \"$tag\", $more \"assets\": [{\"name\": \"notes.txt\", \"browser_download_url\": \"https://example.com/x\"}, {\"name\": \"$name\", \"size\": 5, \"digest\": \"sha256:$sha\", \"browser_download_url\": \"$base$tag/$name\"}]}"
+    "{\"tag_name\": \"$tag\", $more \"assets\": [{\"name\": \"notes.txt\", \"browser_download_url\": \"https://example.com/x\"}, {\"name\": \"$name\", \"size\": 5, \"digest\": \"sha256:$sha\", \"browser_download_url\": \"$base$tag/$name\"}, {\"name\": \"$name.sig\", \"browser_download_url\": \"$base$tag/$name.sig\"}]}"
 }
 
 test "versions compare by number, not by letter" {
@@ -16,7 +34,7 @@ test "versions compare by number, not by letter" {
 test "a release is only taken from Keymonk's own downloads, with a checksum" {
     let good = read_release(answer("v0.4.1", DOWNLOADS, SHA, ""), DOWNLOADS)
     let ok = false
-    if good is .Some(r) { ok = r.version == "0.4.1" && r.sha == SHA && r.url == "${DOWNLOADS}v0.4.1/Keymonk-0.4.1-arm64.zip" }
+    if good is .Some(r) { ok = r.version == "0.4.1" && r.sha == SHA && r.url == "${DOWNLOADS}v0.4.1/Keymonk-0.4.1-arm64.zip" && r.signed == "${r.url}.sig" }
     assert ok
     assert read_release(answer("v0.4.1", "https://example.com/", SHA, ""), DOWNLOADS).is_none()
     assert read_release(answer("v0.4.1", DOWNLOADS, "abc", ""), DOWNLOADS).is_none()
@@ -76,8 +94,9 @@ priv fn publish(root: str, version: str, id: str, spoil: str) -> Source needs { 
         assert sh("codesign --force --sign - '$made/Keymonk.app' 2>/dev/null; $spoil cd '$made' && ditto -c -k --keepParent Keymonk.app '$zip'")
     } else { let _ = try std.sys.Fs.write(zip, std.bytes.of_str("not really a zip")) }
     let sum = keymonk.actions.hex(std.crypto.sha256(std.sys.Fs.read(zip) ?? []))
+    let _ = try std.sys.Fs.write("$zip.sig", std.bytes.of_str(sign(version, sum)))
     let _ = try std.sys.Fs.write("$root/feed/latest", std.bytes.of_str(answer("v$version", "file://$root/feed/", sum, "")))
-    Source { feed: "file://$root/feed/latest", downloads: "file://$root/feed/", protocol: "=file" }
+    Source { feed: "file://$root/feed/latest", downloads: "file://$root/feed/", key: test_key(), protocol: "=file" }
 }
 
 priv fn fresh_root(name: str) -> str needs { std.sys.Fs, std.sys.Process } {
@@ -131,7 +150,7 @@ test "nothing newer, nothing there, and damaged downloads all leave the app alon
         assert n.stage == Stage.Newest
         same.close()
 
-        let gone = updater(Source { feed: "file://$root/feed/none", downloads: "file://$root/feed/", protocol: "=file" }, app, "$root/cache")
+        let gone = updater(Source { feed: "file://$root/feed/none", downloads: "file://$root/feed/", key: test_key(), protocol: "=file" }, app, "$root/cache")
         gone.look(mut n, 1, true)
         finish(mut gone, mut n)
         assert n.stage == Stage.Failed && n.why.contains("check for updates")
@@ -150,6 +169,23 @@ test "nothing newer, nothing there, and damaged downloads all leave the app alon
         assert !bad.swap(mut n) && is_ours(app, "0.4.0")
         assert !(std.sys.Fs.exists("$root/cache") ?? true)
         bad.close()
+
+        // The right download with someone else's signature never gets downloaded at all.
+        let theirs = publish(root, "0.4.6", APP_ID, "")
+        let _ = try std.sys.Fs.write("$root/feed/v0.4.6/Keymonk-0.4.6-arm64.zip.sig", std.bytes.of_str(sign("0.4.5", SHA)))
+        let forged = updater(move theirs, app, "$root/cache")
+        forged.look(mut n, 1, true)
+        finish(mut forged, mut n)
+        assert n.stage == Stage.Failed && n.why.contains("isn't signed") && is_ours(app, "0.4.0")
+        forged.close()
+
+        // Without a key in the app, a new version is only mentioned.
+        let plain = publish(root, "0.4.7", APP_ID, "")
+        let keyless = updater(Source { feed: plain.feed, downloads: plain.downloads, key: "", protocol: plain.protocol }, app, "$root/cache")
+        keyless.look(mut n, 1, true)
+        finish(mut keyless, mut n)
+        assert n.stage == Stage.Unsigned && n.version == "0.4.7" && !n.waiting() && !keyless.swap(mut n)
+        keyless.close()
         let _ = try std.sys.Fs.remove_tree(root)
     }
 }
@@ -195,7 +231,7 @@ test "when the app can't be moved, the old one stays and the new one is offered 
 test "the daily look waits its turn and stops when switched off" {
     provide { std.sys.Host } {
         let root = fresh_root("daily")
-        let u = updater(Source { feed: "file://$root/none", downloads: "file://$root/", protocol: "=file" }, "$root/Applications/Keymonk.app", "$root/cache")
+        let u = updater(Source { feed: "file://$root/none", downloads: "file://$root/", key: test_key(), protocol: "=file" }, "$root/Applications/Keymonk.app", "$root/cache")
         let n = News {}
         let rx = std.bytes.Bytes.new()
         assert !u.tick(mut n, 5, false, "0.4.0", mut rx) && !u.tick(mut n, 5, true, "0.4.0", mut rx)

@@ -147,6 +147,11 @@ priv fn do_form(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
                 button(t, mut v, "pick", "Choose", "", Look.Plain, Msg.ChooseFolder)
             }
         }
+        if a.step.is_some() && act.kind.lingers() {
+            panel(t, mut v, "waits") { mut v =>
+                set_row(t, mut v, "row", "Wait until it's done", if act.no_wait { "The next step starts right away. Good for a server that keeps running." } else { "The next step starts once this has finished without an error." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", "Wait until it's done", !act.no_wait, Msg.StepWait) }
+            }
+        }
         let p = act.problem()
         if a.tried && !p.is_empty() { note(t, mut v, "bad", "triangle-alert", p, t.bad, w) } else { permission_note(a, t, mut v, act, w) }
     }
@@ -185,7 +190,7 @@ priv fn steps_list(t: Theme, mut v: ui.View<Msg>, act: keymonk.actions.Action, w
     }
     v.row("sa", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
         button(t, mut v, "add", "Add a step", "plus", Look.Plain, Msg.AddStep)
-        if act.steps.len() > 1 { txf(mut v, "wait", "Each step waits for the one before it.", c(t.faint), 11.5, ui.FACE_REGULAR, w - 130.0) }
+        if act.steps.len() > 1 { txf(mut v, "wait", "Each step waits until the one before it is done.", c(t.faint), 11.5, ui.FACE_REGULAR, w - 130.0) }
     }
 }
 
@@ -368,26 +373,45 @@ priv fn profile_list(a: App, t: Theme, mut v: ui.View<Msg>) {
     }
 }
 
-/// macOS won't show Keymonk the browser's profiles: how to allow it, and how to do without.
+/// macOS won't show Keymonk the browser's profiles: the steps to allow it, and how to do without.
 priv fn blocked_profiles(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
-    let app = a.draft.action.app.clone()
+    let app = if a.draft.action.app.is_empty() { "the browser" } else { visible(a.draft.action.app) }
     let fox = keymonk.browsers.family(a.draft.action.app_id) == keymonk.browsers.Family.Firefox
-    v.col("blocked", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 8.0, top: 12.0 } }) { mut v =>
-        note(t, mut v, "why", "lock", "macOS doesn't let Keymonk see your profiles in $app. In System Settings, under Files & Folders, turn on $app for Keymonk, then come back.", t.warn, w)
-        v.row("b", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0, bottom: 12.0 } }) { mut v => button(t, mut v, "o", "Open settings", "", Look.Main, Msg.OpenPane { pane: .Files }) }
-        heading(t, mut v, "h", if fox { "Or type the profile's name" } else { "Or type the profile's folder" })
-        v.row("r", ui.Box { w: px(w), gap: 8.0, align: .Center }) { mut v =>
+    v.col("blocked", ui.Box { w: px(w + 10.0), gap: 8.0, pad: ui.Insets { left: 10.0, top: 14.0 } }) { mut v =>
+        para(mut v, "h", "Let Keymonk see your $app profiles", c(t.text), FONT, ui.FACE_SEMIBOLD, w)
+        para(mut v, "why", "macOS keeps the list of profiles private until you allow it.", c(t.dim), 12.0, ui.FACE_REGULAR, w)
+        panel(t, mut v, "steps") { mut v =>
+            guide_step(t, mut v, 1, "Open Files & Folders in System Settings.", w, 118.0) { mut v => button(t, mut v, "open", "Open settings", "", Look.Main, Msg.OpenPane { pane: .Files }) }
+            hairline(t, mut v, "l1")
+            guide_step(t, mut v, 2, "Click Keymonk in the list, then turn on $app.", w, 0.0) { mut _v => }
+            hairline(t, mut v, "l2")
+            guide_step(t, mut v, 3, "Come back here, and your profiles show up.", w, 118.0) { mut v => button(t, mut v, "again", "Look again", "", Look.Plain, Msg.LookAgain) }
+        }
+        para(mut v, "stale", "Already on? Switch it off and on again. macOS can lose track of it when Keymonk updates.", c(t.faint), 11.0, ui.FACE_REGULAR, w)
+        v.spacer("gap", px(1.0), px(6.0))
+        heading(t, mut v, "th", if fox { "Or type the profile's name" } else { "Or type the profile's folder" })
+        v.row("tr", ui.Box { w: px(w), gap: 8.0, align: .Center }) { mut v =>
             text_field(t, mut v, "typed", if fox { "Work" } else { "Profile 1" }, a.pick_query, .Fill, false, { move x => Msg.PickQuery { text: x } })
             button(t, mut v, "use", "Use it", "", Look.Plain, Msg.PickTypedProfile)
         }
-        para(mut v, "how", if fox { "Firefox lists the names on its about:profiles page." } else { "Open chrome://version in that profile. The folder is the last part of Profile Path, such as Default or Profile 1." }, c(t.faint), 11.5, ui.FACE_REGULAR, w)
+        para(mut v, "how", if fox { "Firefox lists the names on its about:profiles page." } else { "Open chrome://version in that profile. The folder is the last part of Profile Path, such as Default or Profile 1." }, c(t.faint), 11.0, ui.FACE_REGULAR, w)
     }
 }
 
-// ---- leader keys ----
+/// One numbered step of a guide, with room for a button of width `side`.
+priv fn guide_step(t: Theme, mut v: ui.View<Msg>, n: u64, text: str, w: f32, side: f32, control: (mut ui.View<Msg>) -> ()) {
+    v.row_at("step", n, ui.Box { w: .Fill, h: px(46.0), align: .Center, gap: 11.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(ov(t, 0.08)), radius: 9.0 })
+        v.row("n", ui.Box { w: px(18.0), h: px(18.0), align: .Center, justify: .Center, style: st }) { mut v => tx(mut v, "t", "$n", c(t.dim), 11.0, ui.FACE_SEMIBOLD) }
+        v.row("w", ui.Box { w: .Fill }) { mut v => para(mut v, "t", text, c(t.text), FONT, ui.FACE_REGULAR, w - 2.0 - 24.0 - 29.0 - if side > 0.0 { side + 11.0 } else { 0.0 }) }
+        if side > 0.0 { v.row("c", ui.Box { w: px(side), justify: .End }) { mut v => control(mut v) } }
+    }
+}
+
+// ---- the leader key ----
 
 priv fn leader_page(a: App, t: Theme, mut v: ui.View<Msg>) {
-    head(a, t, mut v, "Leader keys", false, 170.0) { mut v => button(t, mut v, "try", "Open the panel", "play", Look.Plain, Msg.ShowSheet) }
+    head(a, t, mut v, "Leader key", false, 170.0) { mut v => button(t, mut v, "try", "Open the panel", "play", Look.Plain, Msg.ShowSheet) }
     body(a, mut v, "leader", 540.0, 18.0) { mut v, w =>
         para(mut v, "p", "Press the leader, let go, then press one key. It opens a panel that shows what each key does, so you only have to remember the leader. Space searches every shortcut.", c(t.dim), FONT, ui.FACE_REGULAR, w)
         v.col("k", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
@@ -558,6 +582,7 @@ priv fn update_words(a: App) -> str {
         .Ready => "Version ${a.news.version} is ready. Your shortcuts stay as they are.",
         .ByHand => "macOS didn't let Keymonk replace itself. Quit Keymonk, then drag version ${a.news.version} into Applications.",
         .Failed => a.news.why.clone(),
+        .Unsigned => "Version ${a.news.version} is out. To get it, run brew upgrade --cask keymonk in Terminal.",
         .Unavailable => "Updates work once Keymonk is in your Applications folder.",
     }
 }

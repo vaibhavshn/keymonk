@@ -83,7 +83,9 @@ pub fn collect_marked(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes, mut bad: Vec<
             let _ = try std.sys.IoChild.wait(move child)
             let said = failure(e, label, controls, command, if log.is_empty() { std.text.from_utf8_lossy(err.view_of()) } else { last_printed(log) })
             if !log.is_empty() { let _ = try std.sys.Fs.remove(log); let _ = try std.sys.Fs.remove("$log.command") }
-            if !said.is_empty() && !ended { out.push(said); if tag != 0u32 { bad.push(tag) } }
+            if !said.is_empty() && !ended { out.push(said) }
+            // Stopped from a terminal says nothing, but what comes after it in a chain counts on it all the same.
+            if tag != 0u32 && !ended && !(match e { .Code { code } => code == 0u8, .Signal { .. } => false, .Unknown => true }) { bad.push(tag) }
         } else { i += 1 }
     }
     out

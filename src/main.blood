@@ -184,7 +184,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             .None => { stop(move desk); return 4 }
         }
         a.now = std.sys.Clock.now()
-        for k in 0..n { main_event(mut a, mut desk, ev.get(k), mut sh, mut scene, mut ime) }
+        for k in 0..n { read_scripts(mut a, false); main_event(mut a, mut desk, ev.get(k), mut sh, mut scene, mut ime) }
 
         if desk.sheet {
             let m = {
@@ -200,6 +200,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         if a.now - last_look > 2_000_000_000u64 {
             last_look = a.now
             notice_edits(mut a, mut desk)
+            read_scripts(mut a, false)
             if desk.shown { refresh_state(mut a) }
             trim_output(desk.jobs)
             if desk.shown && a.page == Page.Running { read_lines(mut a, desk); a.dirty = true }
@@ -408,7 +409,7 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
         // Back from the Shortcuts app, perhaps with a new one.
         if a.page == Page.Edit && (a.pick == Pick.Named || (a.pick == Pick.Nothing && a.draft.action.kind.wants_shortcut())) { a.todo.push(Do.ReadNames) }
         // Back from System Settings, perhaps with the browser's profiles allowed.
-        if a.page == Page.Edit && a.pick == Pick.Profile { a.todo.push(Do.ReadProfiles) }
+        if a.allowing && a.page == Page.Edit && a.pick == Pick.Profile { a.todo.push(Do.ReadProfiles) }
         a.dirty = true
     }
     if k == ui.engine.EV_BLUR { desk.focused = false; a.dirty = true }
@@ -483,14 +484,21 @@ priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
                 .AskPress => { keymonk.mac.ask_to_press(); refresh_state(mut a) }
                 .Icon => keymonk.mac.show_icon(desk.bar, a.set.menu_bar),
                 .Look => desk.look = true,
-                .Run { action, name } => perform(mut a, mut desk, action, name),
+                .Run { action, name, seen } => {
+                    if !seen && !action.scripts().is_empty() {
+                        // Read again at this very moment: what runs has to be what was allowed.
+                        read_scripts(mut a, true)
+                        if !a.is_allowed(action) { continue }
+                    }
+                    perform(mut a, mut desk, action, name)
+                }
                 .ShowSheet => { a.sheet = Sheet {}; desk.show_sheet = true }
                 .HideSheet => { a.sheet.open = false; desk.hide_sheet = true }
                 .ChooseValue => if choose(false, a) is .Some(p) { a.draft.action.value = short_path(p, a.home) },
                 .ChooseFolder => if choose(true, a) is .Some(p) { a.draft.action.folder = short_path(p, a.home) },
                 .ReadApps => { if !a.apps_read { a.apps = find_apps(a.home); a.apps_read = true; add_used(mut a) } }
                 .ReadNames => desk.names.ask(SHORTCUTS, a.now),
-                .ReadProfiles => { let l = keymonk.browsers.read(a.draft.action.app_id, a.home); a.profiles = l.profiles.clone(); a.profiles_blocked = l.blocked }
+                .ReadProfiles => { let l = keymonk.browsers.read(a.draft.action.app_id, a.home); a.profiles = l.profiles.clone(); a.profiles_blocked = l.blocked; if !l.blocked { a.allowing = false } }
                 .TakeClipboard => desk.take = true,
                 .Blur => desk.blur = true,
                 .Focus { id } => desk.focus = id,
@@ -514,6 +522,7 @@ pub fn update_news(a: App) -> (str, bool) {
         .Ready => ("Keymonk ${a.news.version} is ready. Choose Restart to Update in the menu, or in Settings.", false),
         .ByHand => ("Keymonk ${a.news.version} is downloaded. Open Settings to finish.", false),
         .Failed => (a.news.why.clone(), true),
+        .Unsigned => ("Keymonk ${a.news.version} is out. To get it, run brew upgrade --cask keymonk in Terminal.", false),
         .Unavailable => ("Keymonk can only update itself from the Applications folder. Move it there and open it again.", true),
         _ => ("Keymonk $VERSION is the newest version.", false),
     }
@@ -557,16 +566,22 @@ priv fn do_it(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str
         .Fail { why } => "$name: $why",
         .ToggleApp { id, name: app } => {
             if keymonk.mac.front_app() == id { if !in_chain { let _ = keymonk.mac.each_running(id, false) }; return "" }
-            if in_chain { desk.chain.front = id.clone() }
             start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/open", args: ["-b", id.clone()], folder: "", label: "Open $app", controls: "" }, false)
         }
-        .QuitApp { id, name: app } => if keymonk.mac.each_running(id, true) { "" } else { "$app isn't running." },
+        .QuitApp { id, name: app } => if keymonk.mac.each_running(id, true) || in_chain { "" } else { "$app isn't running." },
         .Run { .. } => launch(mut a, mut desk, step, act.kind, name),
         .CopyText { text } => { desk.copy = .Some(text.clone()); "" }
-        .PasteText { text } => { desk.paste = Paste { on: true, text: text.clone(), at: a.now }; "" }
+        .PasteText { text } => {
+            let into = if in_chain { desk.chain.into.clone() } else { "" }
+            let app = ""
+            for s in desk.chain.steps { if !into.is_empty() && s.app_id == into { app = s.app.clone() } }
+            desk.paste.add(Snippet { text: text.clone(), into, app }, a.now)
+            ""
+        }
         .Several => {
-            if desk.chain.on { return "\"${desk.chain.name}\" is still running its steps." }
-            desk.chain = Chain { on: true, name: name.clone(), steps: act.steps.clone(), since: a.now }
+            if desk.chain.on { return "\"${desk.chain.name}\" is still running its steps. You can stop it under Running." }
+            desk.chain = Chain { on: true, id: desk.next_run, started: a.now, name: name.clone(), steps: act.steps.clone(), since: a.now }
+            desk.next_run += 1u32
             ""
         }
         .Awake => if in_chain && a.awake { "" } else { toggle_awake(mut a, mut desk) },
@@ -587,19 +602,25 @@ priv fn next_step(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
         .Wait => return,
         // What went wrong is on screen already.
         .Over | .Failed => { desk.chain = Chain {}; return }
+        .Late => {
+            let app = desk.chain.steps[desk.chain.at - 1].app.clone()
+            a.say("${desk.chain.name}: $app didn't come to the front, so the rest didn't run.", true)
+            desk.chain = Chain {}
+            return
+        }
         .Next => {}
     }
     let act = desk.chain.steps[desk.chain.at].clone()
     desk.chain.at += 1
     desk.chain.since = a.now
     desk.chain.tag = 0u32
-    desk.chain.front = ""
+    desk.chain.expect(act)
     let before = desk.jobs.len()
     let name = act.default_name()
     let why = do_it(mut a, mut desk, act, name, true)
     if !why.is_empty() { a.say("${desk.chain.name}, step ${desk.chain.at}: $why", true); desk.chain = Chain {}; return }
     // Staying awake lasts, so there is nothing to wait for.
-    if desk.jobs.len() > before && act.kind != keymonk.actions.Kind.KeepAwake {
+    if desk.jobs.len() > before && act.kind != keymonk.actions.Kind.KeepAwake && !(act.no_wait && act.kind.lingers()) {
         let mark = 0x4000_0000u32 + desk.next_run
         desk.next_run += 1u32
         desk.jobs[desk.jobs.len() - 1].tag = mark
@@ -607,17 +628,23 @@ priv fn next_step(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Proces
     }
 }
 
-/// Puts a snippet on the clipboard, presses Command V, and puts back the text that was there.
+/// Puts a snippet on the clipboard, presses Command V, and puts back what was there.
 priv fn paste_when_ready(mut a: App, mut desk: Desk, sh: ui.Window) needs { keymonk.mac.Objc, keymonk.mac.Press, ui.WindowHost } {
     if !desk.paste.on { return }
     if !desk.paste.pressed {
+        if desk.paste.called_off { put_back(mut desk, sh); return }
         // The shortcut's own keys may still be down, and would turn Command V into something else.
         // Nor may Keymonk's own window or panel be in the way of the app the text is for.
         let mine = desk.sheet || desk.hide_sheet || (desk.shown && desk.focused)
-        if a.now < desk.paste.at + 80_000_000u64 || ((keymonk.mac.holding() || mine) && a.now < desk.paste.at + 1_500_000_000u64) { return }
-        if mine { desk.paste = Paste {}; a.say("Go to the app you want the text in, then press it there.", true); return }
-        desk.paste.was = sh.clipboard_read()
-        if !sh.clipboard_write(desk.paste.text) { desk.paste = Paste {}; a.say("Couldn't reach the clipboard.", true); return }
+        let other = !desk.paste.into.is_empty() && keymonk.mac.front_app() != desk.paste.into
+        if a.now < desk.paste.at + 120_000_000u64 || ((keymonk.mac.holding() || mine || other) && a.now < desk.paste.at + 1_500_000_000u64) { return }
+        let why = if mine { "Go to the app you want the text in, then press it there." } else if other { "${desk.paste.app} isn't in front any more, so nothing was pasted." } else if !hold(mut desk, sh) { "Couldn't reach the clipboard." } else { "" }
+        if !why.is_empty() {
+            desk.chain.stuck = desk.chain.on
+            put_back(mut desk, sh)
+            a.say(why, true)
+            return
+        }
         if keymonk.keys.parse("cmd+v") is .Some(c) { keymonk.mac.press(c) }
         desk.paste.pressed = true
         desk.paste.at = a.now
@@ -625,7 +652,26 @@ priv fn paste_when_ready(mut a: App, mut desk: Desk, sh: ui.Window) needs { keym
     }
     // Apps read the clipboard when they get to it, so what was there goes back a moment later.
     if a.now < desk.paste.at + 400_000_000u64 { return }
-    if desk.paste.was is .Some(t) { if !t.is_empty() { let _ = sh.clipboard_write(t) } }
+    if !desk.paste.turn(a.now) { put_back(mut desk, sh) }
+}
+
+/// Swaps the snippet in for what's on the clipboard. What was there before the first of several
+/// snippets is what counts, unless something else was copied between them.
+priv fn hold(mut desk: Desk, sh: ui.Window) -> bool needs { keymonk.mac.Objc, ui.WindowHost } {
+    if !desk.paste.held || !desk.paste.kept.untouched() {
+        desk.paste.kept.forget()
+        desk.paste.kept = keymonk.mac.keep()
+        if !(std.os.target() is .MacOs) { desk.paste.was = sh.clipboard_read() ?? "" }
+        desk.paste.held = true
+    }
+    if std.os.target() is .MacOs { desk.paste.kept.lend(desk.paste.text) } else { sh.clipboard_write(desk.paste.text) }
+}
+
+priv fn put_back(mut desk: Desk, sh: ui.Window) needs { keymonk.mac.Objc, ui.WindowHost } {
+    if desk.paste.held {
+        desk.paste.kept.give_back()
+        if !(std.os.target() is .MacOs) && !desk.paste.was.is_empty() { let _ = sh.clipboard_write(desk.paste.was) }
+    }
     desk.paste = Paste {}
 }
 
@@ -690,6 +736,7 @@ priv fn note_running(mut desk: Desk, kind: keymonk.actions.Kind, name: str) {
 /// Keeps the page and the menu in step with what runs.
 priv fn watch_running(mut a: App, desk: Desk) needs { std.sys.Fs, keymonk.mac.Objc } {
     let now = running_now(desk.jobs, a.now)
+    if desk.chain.line() is .Some(c) { if a.now > c.since + SHOW_AFTER { let rest = move now; now = [c]; now.append_move(move rest) } }
     if same_running(now, a.running) { return }
     a.running = move now
     read_lines(mut a, desk)
@@ -710,9 +757,22 @@ priv fn job_of(desk: Desk, id: u32) -> Option<u64> {
 }
 
 priv fn stop_running(mut a: App, mut desk: Desk, id: u32) needs { std.sys.Process, std.sys.Clock } {
+    if desk.chain.on && desk.chain.id == id { stop_chain(mut a, mut desk); return }
     let .Some(i) = job_of(desk, id) else { return }
     if desk.jobs[i].kind is .Some(.KeepAwake) { let _ = toggle_awake(mut a, mut desk); return }
+    // What a chain is waiting for is part of it, so the steps after it don't run either.
+    if desk.chain.on && desk.chain.tag != 0u32 && desk.jobs[i].tag == desk.chain.tag { stop_chain(mut a, mut desk); return }
     stop_job(mut desk.jobs, i, a.now, false)
+}
+
+/// Ends a chain, with the step it's at.
+priv fn stop_chain(mut a: App, mut desk: Desk) needs { std.sys.Process, std.sys.Clock } {
+    let left = desk.chain.steps.len() - desk.chain.at
+    a.say(if left == 0 { "Stopped \"${desk.chain.name}\"." } else { "Stopped \"${desk.chain.name}\". ${if left == 1 { "The last step" } else { "$left more steps" }} didn't run." }, false)
+    for i in 0..desk.jobs.len() { if desk.chain.tag != 0u32 && desk.jobs[i].tag == desk.chain.tag { stop_job(mut desk.jobs, i, a.now, false); break } }
+    if desk.waiting.on { desk.waiting.on = false }
+    if desk.paste.on && !desk.paste.pressed { desk.paste.called_off = true }
+    desk.chain = Chain {}
 }
 
 /// Shows a running command in the person's terminal.
@@ -751,7 +811,7 @@ priv fn watch_awake(mut a: App, desk: Desk) {
 /// Presses the keys once the app has been in front for a moment.
 priv fn press_when_ready(mut a: App, mut desk: Desk) needs { keymonk.mac.Objc, keymonk.mac.Press } {
     if !desk.waiting.on { return }
-    if a.now - desk.waiting.since > 6_000_000_000u64 { desk.waiting.on = false; a.say("${desk.waiting.name} didn't open in time, so no keys were pressed.", true); return }
+    if a.now - desk.waiting.since > 6_000_000_000u64 { desk.waiting.on = false; desk.chain.stuck = desk.chain.on; a.say("${desk.waiting.name} didn't open in time, so no keys were pressed.", true); return }
     // Checked again right before pressing, so the keys can't land in another app.
     if keymonk.mac.front_app() != desk.waiting.id { desk.waiting.front_at = 0; return }
     if desk.waiting.front_at == 0 { desk.waiting.front_at = a.now; return }
@@ -793,6 +853,47 @@ priv fn read_file(mut a: App, mut desk: Desk) needs { std.sys.Fs } {
 }
 
 /// Picks up edits made in another editor.
+/// Looks at the scripts that shortcuts and the open page run. `all` reads them even when nothing about
+/// the file seems to have changed. A shortcut whose script changed goes back to being reviewed.
+priv fn read_scripts(mut a: App, all: bool) needs { std.sys.Fs } {
+    let want: Vec<str> = a.draft.action.scripts()
+    want.append_move(a.chain.scripts())
+    for s in a.items { want.append_move(s.action.scripts()) }
+    if want.is_empty() { return }
+    let next: Vec<Script> = []
+    let changed = false
+    for p in want {
+        let have = false
+        for s in next { if s.path == p { have = true } }
+        if have || p.is_empty() { continue }
+        let was = a.script(p)
+        let at = keymonk.actions.expand(p, a.home)
+        let now = stamp(at)
+        if !all && now == was.stamp && (now == 0i64 || !was.sum.is_empty()) { next.push(was); continue }
+        let s = look_into(p, at, now)
+        if s.sum != was.sum { changed = true }
+        next.push(s)
+    }
+    if !changed { a.scripts = next; return }
+    let before: Vec<u32> = []
+    for s in a.items { if a.is_allowed(s.action) { before.push(s.uid) } }
+    a.scripts = next
+    a.dirty = true
+    a.todo.push(Do.Register)
+    for s in a.items { if before.contains(s.uid) && s.on && !a.is_allowed(s.action) { a.say("The script behind \"${s.title()}\" changed. Look at it under Needs review before it runs again.", true); return } }
+}
+
+const SHOWN_OF_SCRIPT: u64 = 6000
+
+priv fn look_into(path: str, at: str, now: i64) -> Script needs { std.sys.Fs } {
+    let got: Result<Vec<u8>, std.sys.IoError> = try std.sys.Fs.read(at)
+    let data = match move got { .Ok(d) => d, .Err(_) => return Script { path: path.clone(), stamp: now } }
+    let n = std.num.min(data.len(), SHOWN_OF_SCRIPT)
+    let text = std.text.from_utf8_lossy(data[0..n])
+    let plain = !text.contains("\0")
+    Script { path: path.clone(), sum: keymonk.actions.hex(std.crypto.sha256(data)), text: if plain { text } else { "" }, whole: plain && n == data.len(), stamp: now }
+}
+
 priv fn notice_edits(mut a: App, mut desk: Desk) needs { std.sys.Fs, keymonk.mac.Objc } {
     let s = stamp(a.path)
     if s == desk.seen || s == 0i64 { return }

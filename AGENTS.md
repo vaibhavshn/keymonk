@@ -61,6 +61,8 @@ standard library, and `share/skill/` in the folder you unpacked has every signat
 - Work on `dev`, and open pull requests against it. Releases are made from `main`.
 - Release only when the maintainer asks. A push to `main` with a new version makes a public release by itself;
   one with the same version doesn't.
+- Never make or ask for the release signing key, and don't change `RELEASE_KEY` in `src/updates.blood`. The
+  maintainer signs each release on their own Mac with `tools/sign-release.sh`.
 - The version is in `package.blood`, `src/model.blood` and `assets/Info.plist`. `tools/version.sh` checks that
   they agree.
 - Commit titles become the release notes, so write them for people who use Keymonk.

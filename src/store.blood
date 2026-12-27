@@ -65,7 +65,7 @@ priv fn chord_of(t: toml.Value, key: str, where: str, fallback: Option<keymonk.k
 }
 
 priv fn action_of(t: toml.Value, kind: keymonk.actions.Kind, steps: Vec<keymonk.actions.Action>) -> keymonk.actions.Action {
-    keymonk.actions.Action { kind, app: text_of(t, "app"), app_id: text_of(t, "app_id"), value: text_of(t, "value"), folder: text_of(t, "folder"), profile: text_of(t, "profile"), profile_name: text_of(t, "profile_name"), steps: steps.clone() }
+    keymonk.actions.Action { kind, app: text_of(t, "app"), app_id: text_of(t, "app_id"), value: text_of(t, "value"), folder: text_of(t, "folder"), profile: text_of(t, "profile"), profile_name: text_of(t, "profile_name"), steps: steps.clone(), no_wait: !(t.get_bool("wait") ?? true) }
 }
 
 pub fn parse(text: str) -> Reading {
@@ -147,6 +147,7 @@ priv fn write_action(mut out: std.bytes.Bytes, x: keymonk.actions.Action) {
     if !x.app_id.is_empty() { line(mut out, "app_id", x.app_id) }
     if !x.value.is_empty() { line(mut out, "value", x.value) }
     if !x.folder.is_empty() { line(mut out, "folder", x.folder) }
+    if x.no_wait && x.kind.lingers() { out.push_str("wait = false\n") }
     if x.takes_profile() && !x.profile.is_empty() {
         line(mut out, "profile", x.profile)
         if !x.profile_name.is_empty() { line(mut out, "profile_name", x.profile_name) }
@@ -194,10 +195,13 @@ pub fn paths(home: str, xdg: str, custom: str, mac: bool) -> Paths {
     Paths { dir, file, approved }
 }
 
+/// A fingerprint, with a second one after a dot when the action runs scripts.
+priv fn is_approval(w: str) -> bool { w.len() == 64 || (w.len() == 129 && w.byte(64) == '.') }
+
 pub fn read_allowed(path: str) -> Vec<str> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) ?? ""
     let out: Vec<str> = []
-    for l in text.lines() { let w = l.trim(); if w.len() == 64 { out.push(w.clone()) } }
+    for l in text.lines() { let w = l.trim(); if is_approval(w) { out.push(w.clone()) } }
     out
 }
 

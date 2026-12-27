@@ -7,6 +7,17 @@ pub const VERSION: str = "0.7.0"
 @derive(Copy, Eq)
 pub enum Page { List, Leader, Review, Running, Ideas, Permissions, Settings, Edit }
 
+/// A script as it is on disk.
+pub struct Script {
+    pub path: str
+    /// A checksum of what's in it, or "" when it can't be read.
+    pub sum: str = ""
+    /// Its beginning, to show before the person allows it; "" for a program that isn't text.
+    pub text: str = ""
+    pub whole: bool = true
+    pub stamp: i64 = 0i64
+}
+
 /// What the editor is asking the person to choose from, in place of its form.
 @derive(Copy, Eq)
 pub enum Pick { Nothing, Action, App, Profile, Named }
@@ -36,7 +47,8 @@ pub enum Do {
     AskPress
     Icon
     Look
-    Run { action: keymonk.actions.Action, name: str }
+    /// `seen` says the person has the whole action in front of them, so nothing in it can surprise them.
+    Run { action: keymonk.actions.Action, name: str, seen: bool }
     ShowSheet
     HideSheet
     ChooseValue
@@ -74,7 +86,10 @@ pub enum Msg {
     PickNoProfile
     /// A profile typed by hand, for when the browser's list can't be read.
     PickTypedProfile
+    LookAgain
     PickBrowserProfile
+    /// Whether the chain waits for this step to end.
+    StepWait
     /// One of the person's Apple Shortcuts.
     PickNamed { index: u64 }
     AddStep
@@ -173,6 +188,11 @@ pub struct App {
     pub profiles: Vec<keymonk.browsers.Profile> = []
     /// macOS won't let Keymonk read the browser's own list of them.
     pub profiles_blocked: bool = false
+    /// The scripts that shortcuts run, as they are on disk.
+    pub scripts: Vec<Script> = []
+    /// The person went to System Settings to allow it. Until then nothing asks for the list again by itself,
+    /// because macOS puts up a message each time it refuses.
+    pub allowing: bool = false
     /// Choosing a browser profile: the app list shows only browsers that have them, and the profiles come next.
     pub for_profile: bool = false
     /// The person's Apple Shortcuts, by name.
@@ -233,7 +253,30 @@ pub fn App.find(a: App, uid: u32) -> Option<u64> {
 
 pub fn App.is_allowed(a: App, act: keymonk.actions.Action) -> bool {
     if !act.risky() { return true }
-    a.allowed.contains(act.fingerprint())
+    a.allowed.contains(a.approval(act))
+}
+
+/// What allowing this action is remembered by: its fingerprint, and what's in the scripts it runs.
+pub fn App.approval(a: App, act: keymonk.actions.Action) -> str {
+    let files = act.scripts()
+    if files.is_empty() { return act.fingerprint() }
+    let b = std.bytes.Bytes.new()
+    for f in files { b.push_str(a.script(f).sum); b.push_byte('\n') }
+    "${act.fingerprint()}.${keymonk.actions.hex(std.crypto.sha256(b.view_of()))}"
+}
+
+/// Whether the person allowed this action before, with something else in its script.
+pub fn App.script_changed(a: App, act: keymonk.actions.Action) -> bool {
+    if act.scripts().is_empty() || a.is_allowed(act) { return false }
+    let print = act.fingerprint()
+    for x in a.allowed { if x == print || x.starts_with("$print.") { return true } }
+    false
+}
+
+/// What Keymonk last saw in a script, by its path as the shortcut has it.
+pub fn App.script(a: App, path: str) -> Script {
+    for s in a.scripts { if s.path == path { return s.clone() } }
+    Script { path: path.clone() }
 }
 
 /// Whether pressing this shortcut may do anything at all.
@@ -382,7 +425,7 @@ pub fn update(mut a: App, msg: Msg) {
             let p = a.draft.action.problem()
             if !p.is_empty() { a.tried = true; return }
             if a.draft.action.kind == keymonk.actions.Kind.PasteText { a.say("Go to the app you want the text in, then press it there.", false); return }
-            a.todo.push(Do.Run { action: a.draft.action.clone(), name: if a.step.is_some() { a.draft.action.default_name() } else { a.draft.title() } })
+            a.todo.push(Do.Run { seen: true, action: a.draft.action.clone(), name: if a.step.is_some() { a.draft.action.default_name() } else { a.draft.title() } })
         }
         .Delete => { let id = a.draft.uid; a.page = a.from; remove(mut a, id) }
         .OpenPick { pick } => open_pick(mut a, pick),
@@ -432,6 +475,7 @@ pub fn update(mut a: App, msg: Msg) {
             a.pick = .Nothing
             after_pick(mut a)
         }
+        .LookAgain => a.todo.push(Do.ReadProfiles),
         .PickTypedProfile => {
             let key = a.pick_query.trim()
             if !keymonk.browsers.key_ok(key) { return }
@@ -481,7 +525,7 @@ pub fn update(mut a: App, msg: Msg) {
         }
         .RemoveStep { index } => { let _ = a.draft.action.steps.try_remove(index) }
         .TakeClipboard => a.todo.push(Do.TakeClipboard),
-        .OpenShortcuts => a.todo.push(Do.Run { action: keymonk.actions.Action { kind: .OpenApp, app: "Shortcuts", app_id: "com.apple.shortcuts" }, name: "Shortcuts" }),
+        .OpenShortcuts => a.todo.push(Do.Run { seen: true, action: keymonk.actions.Action { kind: .OpenApp, app: "Shortcuts", app_id: "com.apple.shortcuts" }, name: "Shortcuts" }),
         .Record { rec } => {
             // A click on a box that already waits must not stop it: a new shortcut starts waiting
             // by itself, and clicking the box is what anyone does next.
@@ -500,6 +544,7 @@ pub fn update(mut a: App, msg: Msg) {
         .Name { text } => a.draft.name = text.clone(),
         .Value { text } => a.draft.action.value = text.clone(),
         .Folder { text } => a.draft.action.folder = text.clone(),
+        .StepWait => a.draft.action.no_wait = !a.draft.action.no_wait,
         .ChooseValue => a.todo.push(Do.ChooseValue),
         .ChooseFolder => a.todo.push(Do.ChooseFolder),
         .Allow { uid } => {
@@ -526,13 +571,21 @@ pub fn update(mut a: App, msg: Msg) {
         .Remove { uid } => { remove(mut a, uid); if a.page == Page.Review && a.review_count() == 0 { a.page = .List } }
         .AddIdea { index } => {
             let list = ideas(a)
-            if index >= list.len() { return }
-            let s = list[index].clone()
+            if index >= list.len() || list[index].had { return }
+            let s = list[index].item.clone()
+            if list[index].ask {
+                a.step = .None
+                a.from = a.page
+                a.page = .Edit
+                a.tried = false
+                a.pick = .Nothing
+                a.draft = s
+                if a.draft.action.kind == keymonk.actions.Kind.NewWindow { update(mut a, Msg.PickBrowserProfile) }
+                if a.draft.action.kind.wants_shortcut() { open_pick(mut a, Pick.Named) }
+                return
+            }
             s.uid = a.next_uid
             a.next_uid += 1u32
-            // An idea never takes keys that something else already has.
-            if s.keys is .Some(c) { if keymonk.store.clash(c, s.uid, a.items, a.set, a.system).is_some() { s.keys = .None } }
-            if keymonk.store.leader_clash(s.leader, s.uid, a.items).is_some() { s.leader = "" }
             allow(mut a, s.action.clone())
             a.items.push(s)
             save(mut a)
@@ -544,7 +597,7 @@ pub fn update(mut a: App, msg: Msg) {
         .Import => a.todo.push(Do.Import),
         .Export => a.todo.push(Do.Export),
         .ShowFile => a.todo.push(Do.ShowFile),
-        .OpenPane { pane } => a.todo.push(Do.Pane { pane }),
+        .OpenPane { pane } => { if pane == Pane.Files { a.allowing = true }; a.todo.push(Do.Pane { pane }) }
         .AskPress => a.todo.push(Do.AskPress),
         .Updates => { a.set.updates = !a.set.updates; save(mut a) }
         .LookForUpdate => a.todo.push(Do.LookForUpdate),
@@ -618,7 +671,12 @@ pub fn App.name_rows(a: App) -> Vec<u64> {
 /// Remembers that the person has seen exactly this action and wants it.
 priv fn allow(mut a: App, act: keymonk.actions.Action) {
     if !act.risky() || a.is_allowed(act) { return }
-    a.allowed.push(act.fingerprint())
+    // Only the script as it is now counts, not as it once was.
+    let print = act.fingerprint()
+    let left: Vec<str> = []
+    for x in a.allowed { if x != print && !x.starts_with("$print.") { left.push(x.clone()) } }
+    left.push(a.approval(act))
+    a.allowed = left
     a.todo.push(Do.SaveAllowed)
 }
 
@@ -818,7 +876,7 @@ priv fn run_from_sheet(mut a: App, uid: u32) {
     let .Some(i) = a.find(uid) else { return }
     if !a.live(a.items[i]) { return }
     a.todo.push(Do.HideSheet)
-    a.todo.push(Do.Run { action: a.items[i].action.clone(), name: a.items[i].title() })
+    a.todo.push(Do.Run { seen: false, action: a.items[i].action.clone(), name: a.items[i].title() })
 }
 
 pub fn open_sheet(mut a: App, search: bool) {
@@ -884,39 +942,16 @@ pub fn fired(mut a: App, id: u32) {
     if id == keymonk.store.LEADER_ID { a.todo.push(if a.sheet.open { Do.HideSheet } else { Do.ShowSheet }); return }
     let .Some(i) = a.find(id) else { return }
     if !a.live(a.items[i]) { return }
-    a.todo.push(Do.Run { action: a.items[i].action.clone(), name: a.items[i].title() })
+    a.todo.push(Do.Run { seen: false, action: a.items[i].action.clone(), name: a.items[i].title() })
 }
 
 // ---- ideas ----
 
 priv fn have(a: App, id: str) -> Option<AppEntry> { for e in a.apps { if e.id == id { return .Some(e.clone()) } }; .None }
 
-priv fn first_app(a: App, ids: Vec<str>) -> Option<AppEntry> { for id in ids { if have(a, id) is .Some(e) { return .Some(e) } }; .None }
+pub fn first_app(a: App, ids: Vec<str>) -> Option<AppEntry> { for id in ids { if have(a, id) is .Some(e) { return .Some(e) } }; .None }
 
 priv fn chord(t: str) -> Option<keymonk.keys.Chord> { keymonk.keys.parse(t) }
-
-/// Shortcuts to add with one click, built from the apps this Mac has.
-pub fn ideas(a: App) -> Vec<keymonk.store.Shortcut> {
-    let out: Vec<keymonk.store.Shortcut> = []
-    if first_app(a, ["com.mitchellh.ghostty", "com.googlecode.iterm2", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "com.apple.Terminal"]) is .Some(e) {
-        out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+t"), leader: "t", action: keymonk.actions.Action { kind: .OpenApp, app: e.name.clone(), app_id: e.id.clone() } })
-    }
-    let browser = first_app(a, ["com.google.Chrome", "company.thebrowser.Browser", "com.brave.Browser", "org.mozilla.firefox", "com.microsoft.edgemac", "com.apple.Safari"])
-    if browser is .Some(e) { out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+b"), leader: "b", action: keymonk.actions.Action { kind: .OpenApp, app: e.name.clone(), app_id: e.id.clone() } }) }
-    if first_app(a, ["com.todesktop.230313mzl4w4u92", "com.microsoft.VSCode", "dev.zed.Zed", "com.sublimetext.4", "com.apple.dt.Xcode"]) is .Some(e) {
-        out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+e"), leader: "e", action: keymonk.actions.Action { kind: .OpenApp, app: e.name.clone(), app_id: e.id.clone() } })
-    }
-    if browser is .Some(e) { if keymonk.actions.tab_script(e.id).is_some() || keymonk.browsers.family(e.id) != keymonk.browsers.Family.Neither { out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+n"), leader: "n", action: keymonk.actions.Action { kind: .NewTab, app: e.name.clone(), app_id: e.id.clone() } }) } }
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+d"), leader: "d", action: keymonk.actions.Action { kind: .DarkMode } })
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+a"), leader: "a", action: keymonk.actions.Action { kind: .KeepAwake } })
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+l"), leader: "l", action: keymonk.actions.Action { kind: .OpenUrl, value: "http://localhost:3000" } })
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+g"), leader: "g", action: keymonk.actions.Action { kind: .OpenUrl, value: "https://github.com/pulls" } })
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+m"), leader: "m", action: keymonk.actions.Action { kind: .Mute } })
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+s"), leader: "s", action: keymonk.actions.Action { kind: .Screenshot } })
-    out.push(keymonk.store.Shortcut { name: "Open Downloads", keys: chord("ctrl+alt+j"), leader: "j", action: keymonk.actions.Action { kind: .OpenPath, value: "~/Downloads" } })
-    out.push(keymonk.store.Shortcut { keys: chord("ctrl+alt+o"), leader: "o", action: keymonk.actions.Action { kind: .DisplaySleep } })
-    out
-}
 
 /// Whether the person already has a shortcut that does this.
 pub fn App.has_action(a: App, act: keymonk.actions.Action) -> bool {
