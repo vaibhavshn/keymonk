@@ -1,0 +1,78 @@
+namespace keymonk.store
+
+priv fn sample() -> Vec<Shortcut> {
+    [
+        Shortcut { uid: 100u32, keys: keymonk.keys.parse("cmd+alt+s"), leader: "s", action: keymonk.actions.Action { kind: .OpenApp, app: "Safari", app_id: "com.apple.Safari" } },
+        Shortcut { uid: 101u32, name: "Say \"hi\" \\ there\nnow", on: false, action: keymonk.actions.Action { kind: .RunCommand, value: "echo 'a \"b\"' \\\n && ls\t#x", folder: "~/code" } },
+        Shortcut { uid: 102u32, keys: keymonk.keys.parse("ctrl+alt+d"), cap: "\u{00C9}", action: keymonk.actions.Action { kind: .DarkMode } },
+    ]
+}
+
+test "what's written reads back the same" {
+    let set = Settings { leader: keymonk.keys.parse("alt+space"), pause: keymonk.keys.parse("ctrl+alt+p"), look: .Dark }
+    let items = sample()
+    match parse(write(set, items)) {
+        .Broken { why } => { dbg(why); assert false }
+        .Ok { file } => {
+            assert file.problems.is_empty()
+            assert file.settings.leader == set.leader && file.settings.pause == set.pause && file.settings.look == Look.Dark
+            assert file.items.len() == 3
+            for i in 0..3u64 {
+                assert file.items[i].name.trim() == items[i].name.trim()
+                assert file.items[i].keys == items[i].keys && file.items[i].cap == items[i].cap && file.items[i].leader == items[i].leader
+                assert file.items[i].on == items[i].on
+                assert file.items[i].action.fingerprint() == items[i].action.fingerprint()
+            }
+        }
+    }
+}
+
+test "an empty file is a fresh start, and broken text is refused" {
+    let ok = false
+    if parse("") is .Ok { file } { ok = file.items.is_empty() && file.settings.leader == .Some(default_leader()) }
+    assert ok
+    assert parse("[[shortcut]\nname = ") is .Broken { .. }
+}
+
+test "bad entries are listed and the good ones still work" {
+    let t = "[[shortcut]]\ndo = \"explode\"\n[[shortcut]]\nname = \"No action\"\n[[shortcut]]\ndo = \"mute\"\nkeys = \"a\"\nafter_leader = \"space\"\n[[shortcut]]\ndo = \"mute\"\nkeys = \"cmd+f5\"\n"
+    let ok = false
+    if parse(t) is .Ok { file } {
+        ok = file.items.len() == 2 && file.problems.len() == 4 && file.items[0].keys.is_none() && file.items[1].keys.is_some()
+    }
+    assert ok
+}
+
+test "clashes name what's in the way" {
+    let set = Settings.fresh()
+    let items = sample()
+    let own = clash(keymonk.keys.parse("cmd+alt+s") ?? default_leader(), 0u32, items, set, [])
+    let named = false
+    if own is .Some(c) { named = c.hard && c.text.contains("Open Safari") }
+    assert named
+    // Not a clash with itself.
+    assert clash(keymonk.keys.parse("cmd+alt+s") ?? default_leader(), 100u32, items, set, []).is_none()
+    assert clash(default_leader(), 0u32, items, set, []).is_some()
+    assert clash(default_leader(), LEADER_ID, items, set, []).is_none()
+    let soft = false
+    if clash(keymonk.keys.parse("cmd+c") ?? default_leader(), 0u32, items, set, []) is .Some(c) { soft = !c.hard && c.text.contains("Copy") }
+    assert soft
+    let sys = keymonk.keys.parse("cmd+space") ?? default_leader()
+    assert clash(sys, 0u32, items, set, [sys]).is_some()
+    assert leader_clash("s", 0u32, items).is_some() && leader_clash("s", 100u32, items).is_none() && leader_clash("", 0u32, items).is_none()
+}
+
+test "approvals are kept in their own file" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.with_prefix("keymonk")?
+        let root = dir.path()
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let p = "$root/a b/allowed"
+        assert read_allowed(p).is_empty()
+        let f = (keymonk.actions.Action { kind: .RunCommand, value: "ls" }).fingerprint()
+        assert write_allowed(p, [f.clone()])
+        assert read_allowed(p).len() == 1 && read_allowed(p)[0] == f
+        let q = paths("/Users/v", "", "", true)
+        assert q.file == "/Users/v/.config/keymonk/shortcuts.toml" && q.approved == "/Users/v/Library/Application Support/Keymonk/allowed"
+    }
+}

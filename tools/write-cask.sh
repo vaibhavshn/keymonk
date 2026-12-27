@@ -1,0 +1,58 @@
+#!/bin/bash
+# Writes Casks/keymonk.rb for a release that's already on GitHub:
+#   tools/write-cask.sh 0.3.0 build/Keymonk-0.3.0-arm64.zip
+set -euo pipefail
+version=$1 zip=$2
+cd "$(dirname "$0")/.."
+
+repo=${GITHUB_REPOSITORY:-vaibhavshn/keymonk}
+name=$(basename "$zip")
+sha=$(shasum -a 256 "$zip" | cut -d' ' -f1)
+private=$(gh api "repos/$repo" --jq .private)
+
+if [[ "$private" == "true" ]]; then
+  # A private release only downloads through GitHub's API, with a token.
+  asset=$(gh api "repos/$repo/releases/tags/v$version" --jq ".assets[] | select(.name == \"$name\") | .id")
+  if [[ -z "$asset" ]]; then echo "Release v$version has no $name." >&2; exit 1; fi
+  before='  token = ENV.fetch("HOMEBREW_GITHUB_API_TOKEN", "")
+  headers = ["Accept: application/octet-stream"]
+  headers << "Authorization: Bearer #{token}" unless token.empty?
+
+'
+  url="  url \"https://api.github.com/repos/$repo/releases/assets/$asset\",
+      header: headers"
+else
+  before=''
+  url="  url \"https://github.com/$repo/releases/download/v#{version}/Keymonk-#{version}-arm64.zip\""
+fi
+
+mkdir -p Casks
+cat > Casks/keymonk.rb <<EOF
+# Written by tools/write-cask.sh on each release.
+cask "keymonk" do
+${before}  version "$version"
+  sha256 "$sha"
+
+$url
+  name "Keymonk"
+  desc "Keyboard shortcuts for opening apps and doing things"
+  homepage "https://github.com/$repo"
+
+  depends_on macos: :sequoia
+  depends_on arch: :arm64
+
+  app "Keymonk.app"
+
+  uninstall quit: "app.keymonk.Keymonk"
+
+  zap trash: [
+    "~/.config/keymonk",
+    "~/Library/Application Support/Keymonk",
+  ]
+
+  caveats <<~EOS
+    Apple hasn't notarized Keymonk, so macOS blocks its first launch. To allow it, open Keymonk
+    once, then choose Open Anyway in System Settings, Privacy & Security.
+  EOS
+end
+EOF

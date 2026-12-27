@@ -1,0 +1,373 @@
+/// The main window. Everything here reads the state and lays out a frame; nothing changes it.
+namespace keymonk
+
+pub const SIDE_W: f32 = 196.0
+pub const HEAD_H: f32 = 52.0
+pub const PAD: f32 = 24.0
+
+priv fn main_w(a: App) -> f32 { std.num.max(40.0, a.w - side_w(a)) }
+
+/// On a very narrow window the sidebar gives its room to the page.
+priv fn side_w(a: App) -> f32 { if a.w < 520.0 { 0.0 } else { SIDE_W } }
+
+pub fn draw(a: App, mut v: ui.View<Msg>) {
+    let t = theme(a)
+    let root = v.style(ui.Style { bg: .Some(c(t.main)), font: font(FONT, ui.FACE_REGULAR), color: .Some(c(t.text)) })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        // Keyed by the look, so switching between light and dark rebuilds every colour.
+        v.row(if t.dark { "dark" } else { "light" }, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if side_w(a) > 0.0 { sidebar(a, t, mut v) }
+            v.col("main", ui.Box { w: px(main_w(a)), h: .Fill }) { mut v =>
+                match a.page {
+                    .List => list_page(a, t, mut v),
+                    .Leader => leader_page(a, t, mut v),
+                    .Review => review_page(a, t, mut v),
+                    .Ideas => ideas_page(a, t, mut v),
+                    .Permissions => permissions_page(a, t, mut v),
+                    .Settings => settings_page(a, t, mut v),
+                    .Edit => if a.pick == Pick.Nothing { edit_page(a, t, mut v) } else { pick_page(a, t, mut v) },
+                }
+            }
+        }
+        if !a.toast.is_empty() { toast(a, t, mut v) }
+        if a.mock_buttons { window_buttons(mut v) }
+        v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { cmd: true }, Msg.New)
+        v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, Msg.Go { page: .Settings })
+        if a.page == Page.Edit {
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Back)
+            v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true }, Msg.SaveDraft)
+        }
+    }
+}
+
+/// Screenshots made off a Mac show where macOS puts its window buttons, to check the spacing.
+priv fn window_buttons(mut v: ui.View<Msg>) {
+    v.stack("lights", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.decorative()
+        for (i, col) in [(0u64, 0xFF5F57u32), (1u64, 0xFEBC2Eu32), (2u64, 0x28C840u32)] {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(20.0 + i.to_f32() * 23.0, 19.0, 14.0, 14.0), fill: c(col), radius: 7.0 })
+        }
+    }
+}
+
+// ---- sidebar ----
+
+priv fn sidebar(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(c(t.side)) })
+    let edge = v.style(ui.Style { bg: .Some(c(t.border)) })
+    v.row("side", ui.Box { w: px(SIDE_W), h: .Fill, style: st }) { mut v =>
+        v.col("in", ui.Box { w: px(SIDE_W - 1.0), h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: HEAD_H, bottom: 12.0 }, gap: 2.0 }) { mut v =>
+            side_item(a, t, mut v, "all", "list", "All shortcuts", .List, a.items.len(), false)
+            side_item(a, t, mut v, "leader", LEADER_ICON, "Leader keys", .Leader, 0, false)
+            let n = a.review_count()
+            if n > 0 { side_item(a, t, mut v, "review", "shield-alert", "Needs review", .Review, n, true) }
+            side_item(a, t, mut v, "ideas", "lightbulb", "Ideas", .Ideas, 0, false)
+            v.spacer("g", .Fill, px(14.0))
+            side_item(a, t, mut v, "perm", "lock", "Permissions", .Permissions, 0, false)
+            side_item(a, t, mut v, "set", "settings", "Settings", .Settings, 0, false)
+            v.spacer("fill", .Fill, .Fill)
+            pause_row(a, t, mut v)
+        }
+        v.rect("edge", ui.Box { w: px(1.0), h: .Fill, style: edge })
+    }
+}
+
+priv fn side_item(a: App, t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, name: str, page: Page, count: u64, loud: bool) {
+    let here = a.page == page || (a.page == Page.Edit && a.from == page)
+    let st = v.style(ui.Style { radius: 6.0, bg: .Some(if here { ov(t, if t.dark { 0.10 } else { 0.075 }) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, if here { 0.10 } else { 0.045 })), pressed_bg: .Some(ov(t, 0.12)) })
+    v.row(key, ui.Box { w: .Fill, h: px(26.0), align: .Center, gap: 8.0, style: st, pad: ui.Insets { left: 8.0, right: 8.0 } }) { mut v =>
+        v.on_click(Msg.Go { page })
+        icon(mut v, "i", glyph, 15.0, c(if loud { t.warn } else if here { t.text } else { t.dim }))
+        tx(mut v, "t", name, c(t.text), FONT, ui.FACE_REGULAR)
+        v.spacer("s", .Fill, px(1.0))
+        if count > 0 { tx(mut v, "n", "$count", c(if loud { t.warn } else { t.faint }), 11.0, ui.FACE_MEDIUM) }
+    }
+}
+
+priv fn pause_row(a: App, t: Theme, mut v: ui.View<Msg>) {
+    v.row("pause", ui.Box { w: .Fill, h: px(40.0), align: .Center, pad: ui.Insets { left: 9.0, right: 5.0 } }) { mut v =>
+        v.col("w", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            tx(mut v, "t", if a.paused { "Paused" } else { "Shortcuts are on" }, c(t.text), 11.5, ui.FACE_MEDIUM)
+            tx(mut v, "d", if a.paused { "Nothing runs" } else { "Switch off to pause" }, c(t.faint), 11.0, ui.FACE_REGULAR)
+        }
+        toggle(t, mut v, "sw", "Shortcuts", !a.paused, Msg.Pause)
+    }
+}
+
+// ---- page parts ----
+
+priv fn head(a: App, t: Theme, mut v: ui.View<Msg>, title: str, back: bool, taken: f32, rest: (mut ui.View<Msg>) -> ()) {
+    v.row("head", ui.Box { w: .Fill, h: px(HEAD_H), align: .Center, gap: 8.0, pad: ui.Insets { left: if back { 14.0 } else if side_w(a) > 0.0 { PAD } else { 90.0 }, right: 16.0 } }) { mut v =>
+        if back { icon_button(t, mut v, "back", "Back", "chevron-left", Msg.Back) }
+        let room = std.num.max(40.0, main_w(a) - taken - (if back { 84.0 } else if side_w(a) > 0.0 { PAD + 32.0 } else { 122.0 }))
+        txf(mut v, "title", title, c(t.text), FONT, ui.FACE_SEMIBOLD, room)
+        v.spacer("s", .Fill, px(1.0))
+        rest(mut v)
+    }
+}
+
+/// A page's scrolling body, never wider than is comfortable to read.
+priv fn body(a: App, mut v: ui.View<Msg>, key: str, most: f32, gap: f32, inside: (mut ui.View<Msg>, f32) -> ()) {
+    let w = std.num.max(40.0, std.num.min(most, main_w(a) - PAD * 2.0))
+    v.scroll(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: PAD, right: PAD, top: 6.0, bottom: 32.0 } }) { mut v =>
+        v.col("in", ui.Box { w: px(w), gap }) { mut v => inside(mut v, w) }
+    }
+}
+
+priv fn heading(t: Theme, mut v: ui.View<Msg>, key: str, text: str) {
+    v.row(key, ui.Box { w: .Fill, h: px(16.0), align: .Center }) { mut v => tx(mut v, "t", text, c(t.dim), 11.0, ui.FACE_MEDIUM) }
+}
+
+/// A box with a hairline edge that holds rows.
+priv fn panel(t: Theme, mut v: ui.View<Msg>, key: str, inside: (mut ui.View<Msg>) -> ()) {
+    let st = v.style(ui.Style { bg: .Some(if t.dark { c(t.side) } else { c(t.main) }), radius: 10.0, border_w: 1.0, border: .Some(c(t.border)), clip_children: true })
+    v.col(key, ui.Box { w: .Fill, style: st }) { mut v => inside(mut v) }
+}
+
+priv fn toast(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let w = std.num.min(460.0, main_w(a) - 32.0)
+    v.col("toast", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: side_w(a), bottom: 18.0 } }) { mut v =>
+        let bg = if t.dark { 0x353535u32 } else { 0x262626u32 }
+        let st = v.style(ui.Style { bg: .Some(c(bg)), radius: 10.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28, border_w: 1.0, border: .Some(ca(0xFFFFFFu32, 0.08)), overlay: true })
+        v.row("b", ui.Box { w: .Hug, max_w: w, align: .Center, gap: 9.0, style: st, pad: ui.Insets { left: 13.0, right: 8.0, top: 8.0, bottom: 8.0 } }) { mut v =>
+            icon(mut v, "i", if a.toast_bad { "triangle-alert" } else { "circle-check" }, 16.0, c(if a.toast_bad { 0xDDB062u32 } else { 0x7DBE92u32 }))
+            let lines = wrap(mut v, a.toast, font(11.5, ui.FACE_MEDIUM), w - 80.0, 3)
+            v.col("t", ui.Box { w: .Hug }) { mut v => for i in 0..lines.len() { v.row_ix(i, ui.Box { w: .Hug, h: px(18.0), align: .Center }) { mut v => tx(mut v, "l", lines[i], c(0xF4F4F1u32), 12.0, ui.FACE_MEDIUM) } } }
+            let xs = v.style(ui.Style { radius: 6.0, hover_bg: .Some(ca(0xFFFFFFu32, 0.1)) })
+            v.row("x", ui.Box { w: px(22.0), h: px(22.0), align: .Center, justify: .Center, style: xs }) { mut v => v.on_click(Msg.CloseToast); icon(mut v, "i", "x", 13.0, ca(0xFFFFFFu32, 0.65)) }
+        }
+    }
+}
+
+// ---- all shortcuts ----
+
+priv fn list_page(a: App, t: Theme, mut v: ui.View<Msg>) {
+    head(a, t, mut v, "All shortcuts", false, if a.items.len() > 0 && main_w(a) > 430.0 { std.num.clamp(main_w(a) - 330.0, 120.0, 190.0) + 132.0 } else { 128.0 }) { mut v =>
+        if a.items.len() > 0 && main_w(a) > 430.0 {
+            search_field(t, mut v, "search", "Search", a.query, std.num.clamp(main_w(a) - 330.0, 120.0, 190.0), BUTTON_H, Msg.ClearQuery, { move s => Msg.Query { text: s } })
+        }
+        button(t, mut v, "new", "New shortcut", "plus", Look.Main, Msg.New)
+    }
+    if !a.broken.is_empty() { broken_card(a, t, mut v); return }
+    if a.items.is_empty() { first_page(a, t, mut v); return }
+    let rows = a.shown()
+    if rows.is_empty() {
+        v.col("none", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 12.0, pad: ui.Insets { bottom: 60.0 } }) { mut v =>
+            txf(mut v, "t", "Nothing matches \"${a.query}\"", c(t.dim), FONT, ui.FACE_REGULAR, main_w(a) - 60.0)
+            button(t, mut v, "c", "Clear search", "", Look.Plain, Msg.ClearQuery)
+        }
+        return
+    }
+    let w = main_w(a) - 28.0
+    let keys = keys_column(a, mut v, rows)
+    v.scroll("rows", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 14.0, right: 14.0, bottom: 20.0 } }) { mut v =>
+        if !a.problems.is_empty() { problem_card(a, t, mut v, w) }
+        let sections: u64 = 0
+        for sec in SECTIONS { for i in rows { if a.items[i].action.section() == sec { sections += 1; break } } }
+        let n: u64 = 0
+        for sec in SECTIONS {
+            let titled = false
+            for i in rows {
+                if a.items[i].action.section() != sec { continue }
+                // One kind of shortcut needs no heading.
+                if !titled && sections > 1 {
+                    titled = true
+                    v.row_ix(n, ui.Box { w: .Fill, h: px(if n == 0 { 24.0 } else { 36.0 }), align: .End, pad: ui.Insets { left: 10.0, bottom: 6.0 } }) { mut v => tx(mut v, "t", sec.title(), c(t.dim), 11.0, ui.FACE_SEMIBOLD) }
+                    n += 1
+                }
+                shortcut_row(a, t, mut v, i, w, keys)
+            }
+        }
+    }
+}
+
+const SECTIONS: [keymonk.actions.Section; 4] = [.Apps, .Browser, .System, .Scripts]
+
+/// How much room a shortcut's keys take: the shortcut itself, then the leader and its letter.
+priv fn keys_room(mut v: ui.View<Msg>, s: keymonk.store.Shortcut) -> f32 {
+    let caps = caps_of(s)
+    let a = if caps.is_empty() { 0.0 } else { keys_width(mut v, caps, false) }
+    let b = if s.leader.is_empty() { 0.0 } else { pill_width(mut v, s.leader) }
+    a + b + (if a > 0.0 && b > 0.0 { OR_W } else { 0.0 })
+}
+
+const OR_W: f32 = 27.0
+
+/// The widest set of keys in the list, so every row starts them at the same place. A window too
+/// narrow for them keeps the names readable instead.
+priv fn keys_column(a: App, mut v: ui.View<Msg>, rows: Vec<u64>) -> f32 {
+    if main_w(a) < 380.0 { return 0.0 }
+    let most: f32 = 0.0
+    for i in rows { most = std.num.max(most, keys_room(mut v, a.items[i])) }
+    std.num.min(most.ceil(), main_w(a) * 0.45)
+}
+
+const ROW_H: f32 = 42.0
+
+priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys: f32) {
+    let s = a.items[i]
+    let state = a.state(s)
+    let off = state == State.Off || state == State.Review || a.paused
+    let st = v.style(ui.Style { radius: 7.0, hover_bg: .Some(ov(t, 0.035)), pressed_bg: .Some(ov(t, 0.06)) })
+    v.row_at("s", s.uid.to_u64(), ui.Box { w: .Fill, h: px(ROW_H), align: .Center, gap: 14.0, style: st, pad: ui.Insets { left: 10.0, right: 10.0 } }) { mut v =>
+        v.on_click(Msg.Edit { uid: s.uid })
+        // What's left after the icon, the keys, the switch and the gaps between them.
+        let room = std.num.max(30.0, w - 20.0 - 26.0 - 10.0 - 24.0 - 14.0 - (if keys > 0.0 { keys + 14.0 } else { 0.0 }))
+        v.row("a", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+            face(a, mut v, "f", s.action, 26.0, off)
+            v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                txf(mut v, "n", s.title(), if off { c(t.dim) } else { c(t.text) }, FONT, ui.FACE_REGULAR, room)
+                let (d, ink) = row_detail(a, t, s, state)
+                txf(mut v, "d", d, c(ink), 11.0, ui.FACE_REGULAR, room)
+            }
+        }
+        if keys > 0.0 {
+            v.row("k", ui.Box { w: px(keys), align: .Center }) { mut v =>
+                let caps = caps_of(s)
+                if !caps.is_empty() { keycaps(t, mut v, "k", caps, false, off) }
+                if !caps.is_empty() && !s.leader.is_empty() { v.row("or", ui.Box { w: px(OR_W), justify: .Center }) { mut v => tx(mut v, "t", "or", c(t.faint), 11.0, ui.FACE_REGULAR) } }
+                if !s.leader.is_empty() { leader_pill(t, mut v, "l", s.leader, off) }
+            }
+        }
+        switch(t, mut v, "sw", s.title(), state != State.Off && state != State.Review, 14.0, a.paused, Msg.Toggle { uid: s.uid })
+    }
+}
+
+priv fn row_detail(a: App, t: Theme, s: keymonk.store.Shortcut, state: State) -> (str, u32) {
+    if state == State.Review { return ("Look at this one before it can run", t.warn) }
+    let p = s.action.problem()
+    if !p.is_empty() { return (p, t.bad) }
+    if state == State.Refused { for o in a.items { if o.uid != s.uid && o.keys == s.keys && a.live(o) { return ("Same keys as \"${o.title()}\"", t.bad) } } }
+    if state == State.Refused { return ("Another app is using these keys", t.bad) }
+    if a.apps_read && !s.action.app_id.is_empty() && path_of(a, s.action.app_id).is_empty() && s.action.app_id != "com.apple.finder" { return ("${if s.action.app.is_empty() { s.action.app_id.clone() } else { s.action.app.clone() }} isn't on this Mac", t.bad) }
+    if state == State.NoKeys { return ("No keys yet. Find it by searching from the leader panel.", t.faint) }
+    (s.action.detail(), t.faint)
+}
+
+priv fn problem_card(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
+    v.col("problems", ui.Box { w: .Fill, pad: ui.Insets { left: 12.0, right: 12.0, top: 4.0, bottom: 12.0 } }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(c(t.side)), radius: 9.0, border_w: 1.0, border: .Some(c(t.edge)) })
+        v.col("b", ui.Box { w: .Fill, gap: 6.0, style: st, pad: ui.Insets.xy(12.0, 10.0) }) { mut v =>
+            let n = a.problems.len()
+            note(t, mut v, "h", "triangle-alert", if n == 1 { "One line in the shortcuts file couldn't be used. The rest work." } else { "$n lines in the shortcuts file couldn't be used. The rest work." }, t.warn, w - 48.0)
+            for i in 0..std.num.min(n, 4u64) { v.row_ix(i, ui.Box { w: .Fill, pad: ui.Insets { left: 21.0 } }) { mut v => para_max(mut v, "p", a.problems[i], c(t.dim), 11.0, ui.FACE_REGULAR, w - 70.0, 3) } }
+            v.row("f", ui.Box { w: .Fill, pad: ui.Insets { left: 21.0, top: 2.0 } }) { mut v => button(t, mut v, "o", "Show the file", "", Look.Plain, Msg.ShowFile) }
+        }
+    }
+}
+
+priv fn broken_card(a: App, t: Theme, mut v: ui.View<Msg>) {
+    body(a, mut v, "broken", 520.0, 12.0) { mut v, w =>
+        v.spacer("s", .Fill, px(40.0))
+        icon(mut v, "i", "triangle-alert", 24.0, c(t.warn))
+        para(mut v, "h", "Your shortcuts file can't be read", c(t.text), 15.0, ui.FACE_SEMIBOLD, w)
+        para(mut v, "p", "Keymonk hasn't changed it, and won't until it can be read again. Fix this line and save the file, and your shortcuts come back.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        let st = v.style(ui.Style { bg: .Some(ov(t, 0.05)), radius: 8.0 })
+        v.col("e", ui.Box { w: .Fill, style: st, pad: ui.Insets.xy(12.0, 10.0) }) { mut v => para_max(mut v, "t", a.broken, c(t.text), 11.0, ui.FACE_MONO, w - 24.0, 8) }
+        button(t, mut v, "o", "Show the file", "file-text", Look.Main, Msg.ShowFile)
+    }
+}
+
+/// First launch: say what this is in a line, and offer something useful to add.
+priv fn first_page(a: App, t: Theme, mut v: ui.View<Msg>) {
+    body(a, mut v, "first", 560.0, 0.0) { mut v, w =>
+        v.spacer("s", .Fill, px(std.num.clamp((a.h - 560.0) * 0.35, 8.0, 60.0)))
+        para(mut v, "h", "Make your first shortcut", c(t.text), 17.0, ui.FACE_SEMIBOLD, w)
+        v.spacer("s1", .Fill, px(6.0))
+        para(mut v, "p", "Add one of these, or start from nothing. Shortcuts work in every app, even when this window is closed.", c(t.dim), 13.0, ui.FACE_REGULAR, w)
+        v.spacer("s2", .Fill, px(20.0))
+        let list = ideas(a)
+        panel(t, mut v, "ideas") { mut v => for i in 0..std.num.min(list.len(), 5u64) { if i > 0 { inset_line(t, mut v, i) }; idea_row(a, t, mut v, i, list[i], w - 2.0) } }
+        v.spacer("s3", .Fill, px(16.0))
+        v.row("more", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            button(t, mut v, "m", "More ideas", "lightbulb", Look.Plain, Msg.Go { page: .Ideas })
+            button(t, mut v, "i", "Import a file", "download", Look.Plain, Msg.Import)
+        }
+    }
+}
+
+priv fn inset_line(t: Theme, mut v: ui.View<Msg>, i: u64) {
+    let st = v.style(ui.Style { bg: .Some(c(t.border)) })
+    v.row_at("ln", i, ui.Box { w: .Fill, h: px(1.0), pad: ui.Insets { left: 48.0 } }) { mut v => v.rect("r", ui.Box { w: .Fill, h: px(1.0), style: st }) }
+}
+
+// ---- ideas ----
+
+priv fn idea_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, s: keymonk.store.Shortcut, w: f32) {
+    let had = a.has_action(s.action)
+    v.row_at("idea", i, ui.Box { w: .Fill, h: px(46.0), align: .Center, gap: 11.0, pad: ui.Insets { left: 11.0, right: 11.0 } }) { mut v =>
+        face(a, mut v, "f", s.action, 26.0, false)
+        let caps = caps_of(s)
+        let kw = keys_width(mut v, caps, false)
+        let room = std.num.max(30.0, w - 24.0 - 30.0 - 36.0 - 6.0 - kw - 64.0)
+        v.col("t", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+            txf(mut v, "n", s.title(), c(t.text), FONT, ui.FACE_MEDIUM, room)
+            txf(mut v, "d", s.action.detail(), c(t.faint), 11.0, ui.FACE_REGULAR, room)
+        }
+        keycaps(t, mut v, "k", caps, false, false)
+        v.row("b", ui.Box { w: px(64.0), align: .Center, justify: .End }) { mut v =>
+            if had { v.row("ok", ui.Box { w: .Hug, h: px(BUTTON_H), align: .Center, gap: 5.0 }) { mut v => icon(mut v, "i", "check", 13.0, c(t.good)); tx(mut v, "t", "Added", c(t.dim), 11.5, ui.FACE_MEDIUM) } }
+            else { button(t, mut v, "add", "Add", "", Look.Plain, Msg.AddIdea { index: i }) }
+        }
+    }
+}
+
+priv fn ideas_page(a: App, t: Theme, mut v: ui.View<Msg>) {
+    head(a, t, mut v, "Ideas", false, 0.0) { mut _v => }
+    body(a, mut v, "ideas", 620.0, 14.0) { mut v, w =>
+        para(mut v, "p", "Useful shortcuts for the apps on this Mac. You can change the keys after you add one.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        let list = ideas(a)
+        panel(t, mut v, "list") { mut v => for i in 0..list.len() { if i > 0 { inset_line(t, mut v, i) }; idea_row(a, t, mut v, i, list[i], w - 2.0) } }
+    }
+}
+
+// ---- needs review ----
+
+priv fn review_page(a: App, t: Theme, mut v: ui.View<Msg>) {
+    head(a, t, mut v, "Needs review", false, 0.0) { mut _v => }
+    body(a, mut v, "review", 620.0, 14.0) { mut v, w =>
+        if a.review_count() == 0 { para(mut v, "none", "Nothing is waiting. New commands that arrive from a file or an import show up here before they can run.", c(t.dim), FONT, ui.FACE_REGULAR, w); return }
+        para(mut v, "p", "These came from a file and can change things on your Mac. Read what each one does, and allow only what you recognise.", c(t.dim), FONT, ui.FACE_REGULAR, w)
+        for i in 0..a.items.len() {
+            let s = a.items[i]
+            if a.is_allowed(s.action) { continue }
+            let box_st = v.style(ui.Style { bg: .Some(if t.dark { c(t.side) } else { c(t.main) }), radius: 10.0, border_w: 1.0, border: .Some(c(t.border)) })
+            v.col_at("r", s.uid.to_u64(), ui.Box { w: .Fill, gap: 12.0, style: box_st, pad: ui.Insets.all(14.0) }) { mut v =>
+                v.row("h", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                    tile(t, mut v, "f", s.action.kind, 26.0, false)
+                    let caps = caps_of(s)
+                    let room = w - 28.0 - 42.0 - 12.0 - keys_width(mut v, caps, false)
+                    v.col("t", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                        txf(mut v, "n", visible(s.title()), c(t.text), FONT, ui.FACE_MEDIUM, room)
+                        txf(mut v, "d", s.action.kind.title(), c(t.faint), 11.0, ui.FACE_REGULAR, room)
+                    }
+                    keycaps(t, mut v, "k", caps, false, false)
+                }
+                let code = v.style(ui.Style { bg: .Some(ov(t, 0.05)), radius: 7.0 })
+                v.col("c", ui.Box { w: .Fill, gap: 4.0, style: code, pad: ui.Insets.xy(11.0, 9.0) }) { mut v =>
+                    // The whole command, however long: nothing may hide behind an ellipsis here.
+                    para_max(mut v, "v", visible(review_text(s.action)), c(t.text), 11.0, ui.FACE_MONO, w - 50.0, 400)
+                    if !s.action.folder.trim().is_empty() { para(mut v, "in", "Runs in ${visible(s.action.folder)}", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+                    if !s.action.app_id.is_empty() { para(mut v, "app", "App: ${visible(s.action.app)} (${visible(s.action.app_id)})", c(t.dim), 11.0, ui.FACE_REGULAR, w - 50.0) }
+                }
+                v.row("b", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    button(t, mut v, "ok", "Allow and turn on", "shield-check", Look.Main, Msg.Allow { uid: s.uid })
+                    button(t, mut v, "no", "Delete", "trash-2", Look.Plain, Msg.Remove { uid: s.uid })
+                }
+            }
+        }
+    }
+}
+
+priv fn review_text(x: keymonk.actions.Action) -> str { if x.value.is_empty() { x.kind.title() } else { x.value.clone() } }
+
+/// Shows characters that would otherwise be invisible, so a command can't hide part of itself.
+pub fn visible(s: str) -> str {
+    let out = std.text.Builder.new()
+    for ch in s.chars() {
+        let n: u32 = ch
+        let hidden = (n < 32u32 && n != 10u32) || (n >= 0x7Fu32 && n < 0xA0u32) || n == 0xADu32 || (n >= 0x200Bu32 && n <= 0x200Fu32) || (n >= 0x2028u32 && n <= 0x202Eu32) || (n >= 0x2060u32 && n <= 0x206Fu32) || n == 0xFEFFu32 || (n >= 0xE0000u32 && n <= 0xE0FFFu32)
+        if hidden { out.push_str("<"); out.push_hex(n.to_u64(), 4, .Upper); out.push_str(">") } else { let _ = out.push_scalar(n) }
+    }
+    out.finish()
+}

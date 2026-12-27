@@ -1,0 +1,45 @@
+/// Keymonk: your own keyboard shortcuts for opening apps and doing things on a Mac.
+Package {
+    name: "keymonk"
+    version: "0.3.0"
+    entry: "keymonk.main"
+    src: "src"
+    caps: [.Fs, .Clock, .Process, .Env, .Stdio]
+    test_caps: [.Fs, .Clock, .Process, .Env, .Stdio, .Random]
+    ffi: Ffi {
+        symbols: [
+            // Carbon: the shortcuts themselves.
+            "RegisterEventHotKey", "UnregisterEventHotKey", "InstallEventHandler",
+            "GetApplicationEventTarget", "GetEventParameter", "CopySymbolicHotKeys",
+            // Pressing keys in another app, only for the action that needs it.
+            "CGPreflightPostEventAccess", "CGRequestPostEventAccess", "CGEventCreateKeyboardEvent",
+            "CGEventSetFlags", "CGEventPost", "CFRelease",
+            // The Objective-C runtime, for the menu bar item.
+            "objc_*", "sel_registerName", "class_addMethod", "class_addIvar",
+            "class_getInstanceVariable", "object_setIvar", "object_getIvar",
+            // Keymonk's own callbacks.
+            "keymonk_on_key", "keymonk_on_menu", "keymonk_on_note", "keymonk_live_cb",
+            // Classes and selectors.
+            "NSWorkspace", "sharedWorkspace", "frontmostApplication", "bundleIdentifier", "hide", "isHidden",
+            "terminate", "NSRunningApplication", "runningApplicationsWithBundleIdentifier:", "count", "objectAtIndex:",
+            "NSBundle", "bundleWithPath:", "mainBundle", "bundlePath",
+            "NSString", "stringWithUTF8String:", "UTF8String",
+            "NSUserDefaults", "standardUserDefaults", "stringForKey:",
+            "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setImage:", "setMenu:", "setToolTip:",
+            "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setAction:", "sendActionOn:", "performClick:",
+            "NSApplication", "sharedApplication", "currentEvent", "type", "modifierFlags", "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setTemplate:", "imageNamed:",
+            "NSMenu", "new", "addItem:", "addItemWithTitle:action:keyEquivalent:", "separatorItem", "NSMenuItem",
+            "setTarget:", "setTag:", "tag", "setTitle:",
+            "NSObject", "NSDistributedNotificationCenter", "defaultCenter", "addObserver:selector:name:object:",
+            "SMAppService", "mainAppService", "registerAndReturnError:", "unregisterAndReturnError:", "status",
+            "openSystemSettingsLoginItems", "mainMenu", "numberOfItems", "itemAtIndex:", "submenu", "keyEquivalent", "setKeyEquivalent:",
+            "URLForApplicationWithBundleIdentifier:", "path", "objectForKey:", "integerValue",
+        ]
+        macos: Link { frameworks: ["AppKit", "Foundation", "Carbon", "ApplicationServices", "ServiceManagement"] }
+    }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true },
+        Dep { name: "toml", source: .Blood },
+    ]
+}

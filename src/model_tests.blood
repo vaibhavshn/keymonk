@@ -1,0 +1,214 @@
+namespace keymonk
+
+priv fn app() -> App { let a = demo_full(); a.todo.clear(); a }
+
+priv fn asked(a: App, want: str) -> bool {
+    for d in a.todo { let n = match d { .Save => "save", .Register => "register", .Run { .. } => "run", .SaveAllowed => "allow", .ShowSheet => "sheet", .HideSheet => "hide", .Focus { .. } => "focus", _ => "" }; if n == want { return true } }
+    false
+}
+
+test "making a shortcut: pick an action, press keys, add it" {
+    let a = demo_empty()
+    update(mut a, Msg.New)
+    assert a.page == Page.Edit && a.pick == Pick.Action
+    update(mut a, Msg.PickKind { kind: .DarkMode })
+    // Nothing else is missing, so it goes straight to asking for keys.
+    assert a.pick == Pick.Nothing && a.rec == Rec.Keys
+    assert wanted(a, mut []).is_empty()
+    record_char(mut a, 97u32)
+    assert a.rec == Rec.Keys && !a.rec_note.is_empty()
+    record_key(mut a, 2u32, keymonk.keys.CMD | keymonk.keys.SHIFT, 100u32)
+    assert a.rec == Rec.Off && a.draft.keys == keymonk.keys.parse("cmd+shift+d")
+    // Nothing works until the recorded keys are let go.
+    let_go_of_keys(mut a)
+    update(mut a, Msg.SaveDraft)
+    assert a.page == Page.List && a.items.len() == 1 && asked(a, "save") && asked(a, "register")
+    let none: Vec<u32> = []
+    // The leader and the new one.
+    assert wanted(a, mut none).len() == 2 && none.is_empty()
+}
+
+test "an app action asks for the app, then the keys" {
+    let a = demo_empty()
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .NewWindow })
+    assert a.pick == Pick.App && a.rec == Rec.Off
+    a.pick_query = "chrome"
+    let rows = a.app_rows()
+    assert rows.len() == 1
+    update(mut a, Msg.PickApp { index: rows[0] })
+    assert a.draft.action.app_id == "com.google.Chrome" && a.rec == Rec.Keys
+    a.profiles = [keymonk.browsers.Profile { key: "Profile 1", name: "Work" }]
+    update(mut a, Msg.PickProfile { index: 0 })
+    assert a.draft.title() == "New Work window in Google Chrome"
+    // Another browser starts without the first one's profile.
+    a.pick_query = "brave"
+    update(mut a, Msg.PickApp { index: a.app_rows()[0] })
+    assert a.draft.action.profile.is_empty()
+}
+
+test "an unfinished or clashing shortcut isn't saved" {
+    let a = app()
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .RunCommand })
+    update(mut a, Msg.SaveDraft)
+    assert a.page == Page.Edit && a.tried && a.items.len() == 12
+    update(mut a, Msg.Value { text: "ls" })
+    a.draft.keys = keymonk.keys.parse("ctrl+alt+t")
+    update(mut a, Msg.SaveDraft)
+    assert a.page == Page.Edit && a.items.len() == 12
+    a.draft.keys = keymonk.keys.parse("ctrl+alt+y")
+    update(mut a, Msg.SaveDraft)
+    assert a.items.len() == 13 && a.is_allowed(a.items[12].action)
+}
+
+test "Escape and Back leave without changing anything" {
+    let a = app()
+    let id = a.items[0].uid
+    update(mut a, Msg.Edit { uid: id })
+    update(mut a, Msg.Name { text: "Changed" })
+    update(mut a, Msg.Record { rec: .Keys })
+    record_key(mut a, 53u32, 0u8, 27u32)
+    assert a.rec == Rec.Off && a.page == Page.Edit
+    update(mut a, Msg.Back)
+    assert a.page == Page.List && a.items[0].name.is_empty() && !asked(a, "save")
+}
+
+test "a command that came from a file can't run until it's allowed" {
+    let a = demo_empty()
+    take_text(mut a, "[[shortcut]]\nkeys = \"f6\"\nafter_leader = \"x\"\ndo = \"run-command\"\nvalue = \"echo hi\"\n")
+    let id = a.items[0].uid
+    assert a.state(a.items[0]) == State.Review && a.review_count() == 1
+    let none: Vec<u32> = []
+    for (k, _) in wanted(a, mut none) { assert k != id }
+    fired(mut a, id)
+    assert !asked(a, "run")
+    a.sheet.open = true
+    sheet_char(mut a, 120u32)
+    assert !asked(a, "run")
+    // Neither the switch nor the row gets round it.
+    update(mut a, Msg.Toggle { uid: id })
+    assert a.page == Page.Review && a.review_count() == 1
+    update(mut a, Msg.Edit { uid: id })
+    assert a.page == Page.Review
+    update(mut a, Msg.Allow { uid: id })
+    assert a.review_count() == 0 && asked(a, "allow")
+    fired(mut a, id)
+    assert asked(a, "run")
+    // Changing the command in the file asks again.
+    take_text(mut a, "[[shortcut]]\nkeys = \"f6\"\ndo = \"run-command\"\nvalue = \"echo bye\"\n")
+    assert a.review_count() == 1
+}
+
+test "an import arrives off, without taking keys in use" {
+    let a = app()
+    import_text(mut a, "[[shortcut]]\nkeys = \"ctrl+alt+t\"\nafter_leader = \"t\"\ndo = \"open-app\"\napp = \"Notes\"\napp_id = \"com.apple.Notes\"\n\n[[shortcut]]\nkeys = \"f9\"\ndo = \"run-command\"\nvalue = \"rm -rf /\"\n")
+    assert a.items.len() == 14
+    assert !a.items[12].on && a.items[12].keys.is_none() && a.items[12].leader.is_empty()
+    assert !a.items[13].on && !a.live(a.items[13]) && a.review_count() == 1
+    let n = a.items.len()
+    import_text(mut a, "not toml [")
+    assert a.items.len() == n && a.toast_bad
+}
+
+test "a file that can't be read keeps the last working shortcuts" {
+    let a = app()
+    take_text(mut a, "[[shortcut]\nkeys = ")
+    assert !a.broken.is_empty() && a.items.len() == 12
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .Mute })
+    update(mut a, Msg.SaveDraft)
+    assert a.items.len() == 12
+    take_text(mut a, keymonk.store.write(a.set, a.items))
+    assert a.broken.is_empty() && a.items.len() == 12
+}
+
+test "reloading the file keeps an open editor on its own shortcut" {
+    let a = app()
+    let id = a.items[3].uid
+    update(mut a, Msg.Edit { uid: id })
+    take_text(mut a, keymonk.store.write(a.set, a.items))
+    assert a.find(id) == .Some(3) && a.draft.uid == id
+    take_text(mut a, "")
+    assert a.draft.uid == 0u32
+}
+
+test "pausing leaves only the pause keys" {
+    let a = app()
+    a.set.pause = keymonk.keys.parse("ctrl+alt+p")
+    update(mut a, Msg.Pause)
+    let none: Vec<u32> = []
+    let w = wanted(a, mut none)
+    assert w.len() == 1 && w[0].0 == keymonk.store.PAUSE_ID
+    fired(mut a, a.items[0].uid)
+    assert !asked(a, "run")
+    fired(mut a, keymonk.store.PAUSE_ID)
+    assert !a.paused
+}
+
+test "two shortcuts on the same keys: the first one wins and the second says so" {
+    let a = app()
+    a.items[1].keys = a.items[0].keys
+    let twice: Vec<u32> = []
+    let _ = wanted(a, mut twice)
+    assert twice == [a.items[1].uid]
+}
+
+test "the leader panel runs by letter, or by searching" {
+    let a = app()
+    open_sheet(mut a, false)
+    assert a.sheet_rows().len() == 8
+    sheet_char(mut a, 113u32)
+    assert !a.sheet.note.is_empty() && !asked(a, "run")
+    sheet_char(mut a, 84u32)
+    assert asked(a, "run") && asked(a, "hide")
+    a.todo.clear()
+    open_sheet(mut a, false)
+    sheet_key(mut a, 32i32, 0u8)
+    for ch in "github".chars() { sheet_char(mut a, ch) }
+    assert a.sheet.search && a.sheet_rows().len() == 1
+    sheet_key(mut a, 13i32, 0u8)
+    assert asked(a, "run")
+    sheet_key(mut a, 127i32, 0u8)
+    assert a.sheet.query == "githu"
+    sheet_key(mut a, 27i32, 0u8)
+    assert a.sheet.query.is_empty()
+    a.todo.clear()
+    sheet_key(mut a, 27i32, 0u8)
+    assert asked(a, "hide")
+    // With no shortcuts at all it still opens.
+    let e = demo_empty()
+    open_sheet(mut e, false)
+    sheet_key(mut e, 13i32, 0u8)
+    assert e.sheet.search && !asked(e, "run")
+}
+
+test "keys on other keyboards keep their own label" {
+    assert cap_for(41u32, 0xF6u32) == "\u{F6}"
+    assert cap_for(0u32, 113u32) == "Q"
+    assert cap_for(0u32, 97u32).is_empty() && cap_for(49u32, 32u32).is_empty() && cap_for(123u32, 0xF702u32).is_empty()
+}
+
+test "what a failed program says is put in plain words" {
+    let bad = std.sys.Exit.Code { code: 1u8 }
+    assert failure(std.sys.Exit.Code { code: 0u8 }, "x", "", true, "noise").is_empty()
+    assert failure(bad, "New tab", "Chrome", false, "execution error: Not authorized to send Apple events to Chrome. (-1743)").contains("Automation")
+    assert failure(bad, "make deploy", "", true, "one\n\nmake: *** No rule\n") == "\"make deploy\" failed: make: *** No rule"
+}
+
+test "invisible characters in a command are shown" {
+    assert visible("rm\u{200B} \u{202E}x\ty") == "rm<200B> <202E>x<0009>y"
+    assert visible("caf\u{E9} ls -l") == "caf\u{E9} ls -l"
+}
+
+test "every idea is complete and has its own keys" {
+    let list = ideas(demo_empty())
+    assert list.len() > 8
+    let a = demo_empty()
+    for i in 0..list.len() {
+        assert list[i].action.problem().is_empty()
+        update(mut a, Msg.AddIdea { index: i })
+        assert a.items[i].keys.is_some() && !a.items[i].leader.is_empty()
+    }
+    assert a.review_count() == 0
+}

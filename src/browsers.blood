@@ -1,0 +1,115 @@
+/// Browsers whose profiles can be opened by name, and the lists of profiles they keep on disk.
+/// Keymonk only reads the names; it never opens a profile's own data.
+namespace keymonk.browsers
+
+@derive(Copy, Eq)
+pub enum Family { Chromium, Firefox, Neither }
+
+pub fn family(id: str) -> Family {
+    match id {
+        "com.google.Chrome" | "com.google.Chrome.beta" | "com.google.Chrome.dev" | "com.google.Chrome.canary" | "com.brave.Browser" | "com.microsoft.edgemac" | "com.vivaldi.Vivaldi" | "org.chromium.Chromium" => .Chromium,
+        "org.mozilla.firefox" | "org.mozilla.firefoxdeveloperedition" | "org.mozilla.nightly" => .Firefox,
+        _ => .Neither,
+    }
+}
+
+/// Whether an app is a web browser, for grouping the list.
+pub fn is_browser(id: str) -> bool {
+    if family(id) != Family.Neither { return true }
+    match id {
+        "com.apple.Safari" | "com.apple.SafariTechnologyPreview" | "company.thebrowser.Browser" | "company.thebrowser.dia" | "com.operasoftware.Opera"
+            | "com.kagi.kagimacOS" | "com.duckduckgo.macos.browser" | "app.zen-browser.zen" => true,
+        _ => false,
+    }
+}
+
+pub struct Profile {
+    /// What the browser is told: a folder name for Chrome's family, the profile's name for Firefox.
+    pub key: str
+    pub name: str
+}
+
+/// The file inside the home folder that lists a browser's profiles, or "".
+pub fn list_file(id: str) -> str {
+    match id {
+        "com.google.Chrome" => "Library/Application Support/Google/Chrome/Local State",
+        "com.google.Chrome.beta" => "Library/Application Support/Google/Chrome Beta/Local State",
+        "com.google.Chrome.dev" => "Library/Application Support/Google/Chrome Dev/Local State",
+        "com.google.Chrome.canary" => "Library/Application Support/Google/Chrome Canary/Local State",
+        "com.brave.Browser" => "Library/Application Support/BraveSoftware/Brave-Browser/Local State",
+        "com.microsoft.edgemac" => "Library/Application Support/Microsoft Edge/Local State",
+        "com.vivaldi.Vivaldi" => "Library/Application Support/Vivaldi/Local State",
+        "org.chromium.Chromium" => "Library/Application Support/Chromium/Local State",
+        "org.mozilla.firefox" | "org.mozilla.firefoxdeveloperedition" | "org.mozilla.nightly" => "Library/Application Support/Firefox/profiles.ini",
+        _ => "",
+    }
+}
+
+/// Whether `key` is a plain profile name: safe to hand to a browser as part of its command line.
+pub fn key_ok(key: str) -> bool {
+    if key.is_empty() || key.len() > 120 || key.starts_with("-") || key.starts_with(".") { return false }
+    let i: u64 = 0
+    while i < key.len() { let b = key.byte(i); if b < 32u8 || b == 127u8 || b == '/' || b == '\\' { return false }; i += 1 }
+    true
+}
+
+/// The names in Chrome's "Local State" file: `profile.info_cache` maps each folder to its details.
+pub fn chromium_list(text: str) -> Vec<Profile> {
+    let r: Result<Vec<Profile>, std.json.Bad> = try read_chromium(text)
+    let out: Vec<Profile> = match move r { .Ok(v) => v, .Err(_) => [] }
+    out.sort_by { a, b => if a.name < b.name { Ordering.Less } else if b.name < a.name { Ordering.Greater } else { Ordering.Equal } }
+    out
+}
+
+priv fn read_chromium(text: str) -> Vec<Profile> fails { std.json.Bad } {
+    let out: Vec<Profile> = []
+    let bytes = std.bytes.of_str(text)
+    let .Some(prof) = std.json.Cursor.new(bytes).opt_field("profile")? else { return out }
+    let .Some(cache) = prof.opt_field("info_cache")? else { return out }
+    while cache.next_field()? is .Some(f) {
+        let key = f.key_str()?
+        let name = f.value.str_or("name", "")?
+        if key_ok(key) { out.push(Profile { key: key.clone(), name: if name.trim().is_empty() { key.clone() } else { name.trim() } }) }
+    }
+    out
+}
+
+/// The names in Firefox's profiles.ini.
+pub fn firefox_list(text: str) -> Vec<Profile> {
+    let out: Vec<Profile> = []
+    let inside = false
+    for raw in text.lines() {
+        let l = raw.trim()
+        if l.starts_with("[") { inside = l.starts_with("[Profile"); continue }
+        if inside && l.starts_with("Name=") {
+            let n: str = l[5..l.len()].clone()
+            if key_ok(n) { out.push(Profile { key: n.clone(), name: n.clone() }) }
+        }
+    }
+    out
+}
+
+pub fn read(id: str, home: str) -> Vec<Profile> needs { std.sys.Fs } {
+    let rel = list_file(id)
+    if rel.is_empty() { return [] }
+    let text = std.sys.Fs.read_text("$home/$rel") ?? ""
+    if family(id) == Family.Firefox { firefox_list(text) } else { chromium_list(text) }
+}
+
+/// Arguments for /usr/bin/open that open a window (when `url` is "") or a link in a browser,
+/// in one of its profiles when `key` isn't "".
+///
+/// `-n` starts a second copy of the browser. These browsers notice the copy already running with
+/// the same profile folder, hand it the request and close the second copy, so it ends as an
+/// ordinary window. Other apps don't do that, so Keymonk never uses `-n` for them.
+pub fn open_args(id: str, key: str, url: str) -> Vec<str> {
+    let a: Vec<str> = ["-n", "-b", id.clone(), "--args"]
+    if family(id) == Family.Firefox {
+        if !key.is_empty() { a.push("-P"); a.push(key.clone()) }
+        if url.is_empty() { a.push("--new-window"); a.push("about:home") } else { a.push("--new-tab"); a.push(url.clone()) }
+        return a
+    }
+    if !key.is_empty() { a.push("--profile-directory=$key") }
+    if url.is_empty() { a.push("--new-window") } else { a.push(url.clone()) }
+    a
+}

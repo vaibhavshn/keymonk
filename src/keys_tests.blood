@@ -1,0 +1,34 @@
+namespace keymonk.keys
+
+test "reads shortcuts in any order and writes them one way" {
+    let c = parse("Shift+CMD+k") ?? Chord { code: 999u32 }
+    assert c == Chord { code: 40u32, mods: CMD | SHIFT }
+    assert c.text() == "shift+cmd+k"
+    assert (parse("option + control + space") ?? c).text() == "ctrl+alt+space"
+    assert (parse("cmd++") ?? c).code == 24u32
+    assert (parse("cmd+-") ?? c).code == 27u32
+    assert (parse("f5") ?? c) == Chord { code: 96u32 }
+}
+
+test "refuses text that isn't a shortcut" {
+    for bad in ["", "  ", "cmd", "cmd+", "cmd+a+b", "cmd+nope", "+", "hello world"] { assert parse(bad).is_none() }
+}
+
+test "every key name survives a round trip" {
+    for (word, code, shown) in TABLE {
+        assert code_of(word) == .Some(code)
+        assert name_of(code) == .Some(word.clone())
+        assert !shown.is_empty()
+        let c = Chord { code, mods: CMD | ALT }
+        assert parse(c.text()) == .Some(c)
+        assert from_carbon(code, c.carbon()) == c
+    }
+}
+
+test "plain letters need a modifier, function keys don't" {
+    assert !(parse("a") ?? Chord { code: 0u32 }).problem().is_empty()
+    assert !(parse("shift+a") ?? Chord { code: 0u32 }).problem().is_empty()
+    assert (parse("alt+a") ?? Chord { code: 0u32 }).problem().is_empty()
+    assert (parse("f13") ?? Chord { code: 0u32 }).problem().is_empty()
+    assert !is_function(3u32)
+}

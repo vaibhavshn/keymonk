@@ -1,0 +1,583 @@
+/// Everything Keymonk asks of macOS, called straight from Blood. Off a Mac each call answers
+/// "nothing", so the rest of the app runs and can be tested anywhere.
+namespace keymonk.mac
+
+/// An Objective-C object. Every one used here is either owned by macOS for as long as Keymonk
+/// runs, or freed by the pool around the call.
+@derive(Copy)
+@repr(transparent) pub struct Obj { priv raw: u64 }
+@derive(Copy)
+@repr(transparent) pub struct Sel { priv raw: u64 }
+@derive(Copy)
+@repr(transparent) pub struct Imp { priv raw: u64 }
+@derive(Copy)
+@repr(transparent) pub struct Pool { priv raw: u64 }
+
+@derive(Copy)
+@repr(C) pub struct HotId { pub sig: u32, pub id: u32 }
+@derive(Copy)
+@repr(C) pub struct EventSpec { pub cls: u32, pub kind: u32 }
+
+/// Carbon's shortcut calls. macOS calls Keymonk only for the exact shortcuts registered here, so
+/// it never sees any other key and needs no permission.
+pub extern service Carbon {
+    @target(os = "macos")
+    fn register(code: u32, mods: u32, move id: HotId, target: u64, options: u32, mut out: u64) -> i32 = "RegisterEventHotKey"
+    @target(os = "macos")
+    fn unregister(handle: u64) -> i32 = "UnregisterEventHotKey"
+    @target(os = "macos")
+    fn app_target() -> u64 = "GetApplicationEventTarget"
+    @target(os = "macos")
+    fn on_event(target: u64, f: std.ffi.CFn<fn(u64, u64, u64) -> i32>, n: u64, spec: EventSpec, data: u64, mut out: u64) -> i32 = "InstallEventHandler"
+    @target(os = "macos")
+    fn hot_id(ev: u64, name: u32, kind: u32, got_kind: u64, size: u64, got_size: u64, mut out: HotId) -> i32 = "GetEventParameter"
+    @target(os = "macos")
+    fn system_keys(mut out: u64) -> i32 = "CopySymbolicHotKeys"
+}
+
+/// Pressing keys in another app. Used only by actions that need it.
+pub extern service Press {
+    @target(os = "macos")
+    fn allowed() -> bool = "CGPreflightPostEventAccess"
+    @target(os = "macos")
+    fn ask() -> bool = "CGRequestPostEventAccess"
+    @target(os = "macos")
+    fn key_event(source: u64, code: u16, down: bool) -> u64 = "CGEventCreateKeyboardEvent"
+    @target(os = "macos")
+    fn set_flags(ev: u64, flags: u64) = "CGEventSetFlags"
+    @target(os = "macos")
+    fn post(tap: u32, ev: u64) = "CGEventPost"
+    @target(os = "macos")
+    fn free(ev: u64) = "CFRelease"
+}
+
+pub extern service Objc {
+    @target(os = "macos")
+    fn pool_push() -> Pool = "objc_autoreleasePoolPush"
+    @target(os = "macos")
+    fn pool_pop(p: Pool) = "objc_autoreleasePoolPop"
+    @target(os = "macos")
+    fn sel(name: std.ffi.CStr) -> Sel = "sel_registerName"
+    @target(os = "macos")
+    fn retain(o: Obj) -> Option<Obj> = "objc_retain"
+    @target(os = "macos")
+    fn release(o: Obj) = "objc_release"
+    @target(os = "macos")
+    fn new_class(parent: Obj, name: std.ffi.CStr, extra: u64) -> Option<Obj> = "objc_allocateClassPair"
+    @target(os = "macos")
+    fn finish_class(cls: Obj) = "objc_registerClassPair"
+    @target(os = "macos")
+    fn add_method(cls: Obj, name: Sel, f: std.ffi.CFn<fn(u64, u64, u64) -> ()>, types: std.ffi.CStr) -> u8 = "class_addMethod"
+    @target(os = "macos")
+    fn add_ivar(cls: Obj, name: std.ffi.CStr, size: u64, align: u8, types: std.ffi.CStr) -> u8 = "class_addIvar"
+    @target(os = "macos")
+    fn ivar(cls: Obj, name: std.ffi.CStr) -> u64 = "class_getInstanceVariable"
+    @target(os = "macos")
+    fn set_ivar(o: Obj, ivar: u64, value: u64) = "object_setIvar"
+    @target(os = "macos")
+    fn get_ivar(o: u64, ivar: u64) -> u64 = "object_getIvar"
+    @target(os = "macos")
+    fn helper_class(name: std.ffi.CStr) -> Option<Obj> = "objc_getClass"
+
+    @target(os = "macos") @objc_class("NSString") fn string_class() -> Obj
+    @target(os = "macos") @objc("stringWithUTF8String:") fn string(cls: Obj, s: std.ffi.CStr) -> Option<Obj>
+    @target(os = "macos") @objc("UTF8String") fn utf8(s: Obj) -> Option<str>
+    @target(os = "macos") @objc("count") fn count(o: Obj) -> u64
+    @target(os = "macos") @objc("objectAtIndex:") fn at(o: Obj, i: u64) -> Option<Obj>
+    @target(os = "macos") @objc("objectForKey:") fn value_for(o: Obj, key: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("integerValue") fn integer(o: Obj) -> i64
+
+    @target(os = "macos") @objc_class("NSWorkspace") fn workspace_class() -> Obj
+    @target(os = "macos") @objc("sharedWorkspace") fn workspace(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("frontmostApplication") fn front(ws: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("bundleIdentifier") fn bundle_id(o: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("hide") fn hide(app: Obj) -> bool
+    @target(os = "macos") @objc("terminate") fn terminate(app: Obj) -> bool
+    @target(os = "macos") @objc_class("NSRunningApplication") fn running_class() -> Obj
+    @target(os = "macos") @objc("runningApplicationsWithBundleIdentifier:") fn running(cls: Obj, id: Obj) -> Option<Obj>
+
+    @target(os = "macos") @objc("launchDate") fn launch_date(app: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("timeIntervalSinceNow") fn since_now(date: Obj) -> f64
+
+    @target(os = "macos") @objc_class("NSBundle") fn bundle_class() -> Obj
+    @target(os = "macos") @objc("bundleWithPath:") fn bundle_at(cls: Obj, path: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("mainBundle") fn main_bundle(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("bundlePath") fn bundle_path(b: Obj) -> Option<Obj>
+
+    @target(os = "macos") @objc_class("NSUserDefaults") fn defaults_class() -> Obj
+    @target(os = "macos") @objc("standardUserDefaults") fn defaults(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("stringForKey:") fn default_string(d: Obj, key: Obj) -> Option<Obj>
+
+    @target(os = "macos") @objc_class("NSStatusBar") fn bar_class() -> Obj
+    @target(os = "macos") @objc("systemStatusBar") fn bar(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("statusItemWithLength:") fn status_item(bar: Obj, length: f64) -> Option<Obj>
+    @target(os = "macos") @objc("button") fn button(item: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setImage:") fn set_image(o: Obj, image: Obj)
+    @target(os = "macos") @objc("setToolTip:") fn set_tip(o: Obj, text: Obj)
+    @target(os = "macos") @objc("setAppearsDisabled:") fn set_dimmed(o: Obj, on: bool)
+    @target(os = "macos") @objc("setMenu:") fn set_menu(item: Obj, menu: Option<Obj>)
+    @target(os = "macos") @objc("setVisible:") fn set_item_visible(item: Obj, on: bool)
+    @target(os = "macos") @objc("setAction:") fn set_action(button: Obj, action: Sel)
+    @target(os = "macos") @objc("sendActionOn:") fn send_action_on(button: Obj, events: u64) -> i64
+    @target(os = "macos") @objc("performClick:") fn click(button: Obj, sender: Option<Obj>)
+    @target(os = "macos") @objc_class("NSApplication") fn app_class() -> Obj
+    @target(os = "macos") @objc("sharedApplication") fn app(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("currentEvent") fn current_event(app: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("type") fn event_type(ev: Obj) -> u64
+    @target(os = "macos") @objc("modifierFlags") fn event_mods(ev: Obj) -> u64
+    @target(os = "macos") @objc_class("NSImage") fn image_class() -> Obj
+    @target(os = "macos") @objc("imageWithSystemSymbolName:accessibilityDescription:") fn symbol(cls: Obj, name: Obj, about: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("imageNamed:") fn named_image(cls: Obj, name: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setTemplate:") fn set_template(image: Obj, on: bool)
+
+    @target(os = "macos") @objc_class("NSMenu") fn menu_class() -> Obj
+    @target(os = "macos") @objc("new") fn make(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("addItemWithTitle:action:keyEquivalent:") fn add_item(menu: Obj, title: Obj, action: Sel, key: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("addItem:") fn add_ready(menu: Obj, item: Obj)
+    @target(os = "macos") @objc_class("NSMenuItem") fn menu_item_class() -> Obj
+    @target(os = "macos") @objc("separatorItem") fn separator(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setTarget:") fn set_target(item: Obj, target: Obj)
+    @target(os = "macos") @objc("setTag:") fn set_tag(item: Obj, tag: i64)
+    @target(os = "macos") @objc("setTitle:") fn set_title(item: Obj, title: Obj)
+    @target(os = "macos") @objc("tag") fn tag_of(item: Obj) -> i64
+
+    @target(os = "macos") @objc("mainMenu") fn main_menu(app: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("numberOfItems") fn menu_count(menu: Obj) -> i64
+    @target(os = "macos") @objc("itemAtIndex:") fn menu_at(menu: Obj, i: i64) -> Option<Obj>
+    @target(os = "macos") @objc("submenu") fn submenu(item: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("keyEquivalent") fn menu_key(item: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("setKeyEquivalent:") fn set_menu_key(item: Obj, key: Obj)
+    @target(os = "macos") @objc("URLForApplicationWithBundleIdentifier:") fn app_url(ws: Obj, id: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("path") fn url_path(url: Obj) -> Option<Obj>
+
+    @target(os = "macos") @objc_class("NSObject") fn object_class() -> Obj
+    @target(os = "macos") @objc_class("NSDistributedNotificationCenter") fn notes_class() -> Obj
+    @target(os = "macos") @objc("defaultCenter") fn notes(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("addObserver:selector:name:object:") fn observe(center: Obj, who: Obj, call: Sel, name: Obj, from: u64)
+
+    @target(os = "macos") @objc_class("SMAppService") fn login_class() -> Obj
+    @target(os = "macos") @objc("mainAppService") fn login_item(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("registerAndReturnError:") fn login_on(item: Obj, err: u64) -> bool
+    @target(os = "macos") @objc("unregisterAndReturnError:") fn login_off(item: Obj, err: u64) -> bool
+    @target(os = "macos") @objc("status") fn login_status(item: Obj) -> i64
+    @target(os = "macos") @objc("openSystemSettingsLoginItems") fn login_settings(cls: Obj)
+}
+
+/// The addresses of the three functions macOS calls back.
+pub extern service Callbacks {
+    @c_symbol("keymonk_on_key") fn on_key() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
+    @c_symbol("keymonk_on_menu") fn on_menu() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("keymonk_on_note") fn on_note() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+}
+
+/// Events Keymonk's callbacks put in the main window's queue; far from Blood's own numbers.
+pub const EV_KEY_FIRED: u32 = 4001u32
+pub const EV_MENU_PICK: u32 = 4002u32
+pub const EV_LOOK_CHANGED: u32 = 4003u32
+
+const SIGNATURE: u32 = 0x4B4D4E4Bu32       // 'KMNK'
+const NOT_HANDLED: i32 = -9874i32
+
+/// macOS calls this when one of Keymonk's shortcuts is pressed. `data` is the main window.
+@c_fn("keymonk_on_key")
+pub fn keymonk_on_key(next: u64, ev: u64, data: u64) -> i32 needs { Carbon, ui.WindowHost } {
+    if std.os.target() is .MacOs {
+        let id = HotId { sig: 0u32, id: 0u32 }
+        // '----' is the event's subject and 'hkid' its type.
+        if Carbon.hot_id(ev, 0x2D2D2D2Du32, 0x686B6964u32, 0u64, 8u64, 0u64, mut id) != 0i32 { return NOT_HANDLED }
+        if id.sig != SIGNATURE { return NOT_HANDLED }
+        let _ = ui.WindowHost.post_event(data, EV_KEY_FIRED.to_u64(), 0u64, id.id.to_i64(), 0i64)
+        return 0i32
+    }
+    let _ = next
+    NOT_HANDLED
+}
+
+/// The menu bar icon was clicked, or a line of its menu chosen. The icon has tag 0; each line has
+/// its own. A plain click opens Keymonk; a right click, or a click with Control, shows the menu.
+@c_fn("keymonk_on_menu")
+pub fn keymonk_on_menu(this: u64, _cmd: u64, sender: u64) needs { Objc, ui.WindowHost } {
+    if std.os.target() is .MacOs {
+        if sender == 0u64 { return }
+        let tag = Objc.tag_of(Obj { raw: sender })
+        if tag == 0i64 {
+            if wants_menu() {
+                let item = stored(this, std.ffi.cstr_static("item"))
+                let menu = stored(this, std.ffi.cstr_static("menu"))
+                if item != 0u64 && menu != 0u64 {
+                    // With a menu set, a click opens it and returns once it closes.
+                    Objc.set_menu(Obj { raw: item }, .Some(Obj { raw: menu }))
+                    Objc.click(Obj { raw: sender }, .None)
+                    Objc.set_menu(Obj { raw: item }, .None)
+                }
+                return
+            }
+            tag = TAG_OPEN
+        }
+        let _ = ui.WindowHost.post_event(host_of(this), EV_MENU_PICK.to_u64(), 0u64, tag, 0i64)
+    }
+}
+
+/// Whether the click being handled is a right click, or has Control held.
+priv fn wants_menu() -> bool needs { Objc } {
+    if std.os.target() is .MacOs {
+        let .Some(app) = Objc.app(Objc.app_class()) else { return false }
+        let .Some(ev) = Objc.current_event(app) else { return false }
+        let t = Objc.event_type(ev)
+        return t == 3u64 || t == 4u64 || (Objc.event_mods(ev) & 0x40000u64) != 0u64
+    }
+    false
+}
+
+/// macOS switched between light and dark.
+@c_fn("keymonk_on_note")
+pub fn keymonk_on_note(this: u64, _cmd: u64, _note: u64) needs { Objc, ui.WindowHost } {
+    if std.os.target() is .MacOs {
+        let _ = ui.WindowHost.post_event(host_of(this), EV_LOOK_CHANGED.to_u64(), 0u64, 0i64, 0i64)
+    }
+}
+
+/// The window number stored in Keymonk's helper object.
+priv fn host_of(this: u64) -> u64 needs { Objc } { stored(this, std.ffi.cstr_static("host")) }
+
+priv fn stored(this: u64, name: std.ffi.CStr) -> u64 needs { Objc } {
+    if std.os.target() is .MacOs {
+        let .Some(cls) = Objc.helper_class(std.ffi.cstr_static("KeymonkHelper")) else { return 0u64 }
+        return Objc.get_ivar(this, Objc.ivar(cls, name))
+    }
+    let _ = name
+    0u64
+}
+
+// ---- what the app uses ----
+
+pub enum MenuPick { Open, Sheet, Pause, Quit }
+pub const TAG_OPEN: i64 = 1i64
+pub const TAG_SHEET: i64 = 2i64
+pub const TAG_PAUSE: i64 = 3i64
+pub const TAG_QUIT: i64 = 4i64
+
+/// The menu bar item's parts that change later. `button` is 0 when there is none.
+@derive(Copy)
+pub struct Bar { pub item: Option<Obj> = .None, pub button: Option<Obj> = .None, pub pause: Option<Obj> = .None }
+
+priv fn cstr_ok(s: str) -> bool { !s.contains("\0") }
+
+/// An autoreleased NSString, or None for text that can't be one.
+priv fn ns(s: str) -> Option<Obj> needs { Objc } {
+    if std.os.target() is .MacOs {
+        return provide { std.mem.Arena } {
+            let c: Option<std.ffi.CStr> = try std.ffi.CStr.from_str(s)
+            match c { .Some(t) => Objc.string(Objc.string_class(), t), .None => .None }
+        }
+    }
+    .None
+}
+
+/// Registers one shortcut. Answers macOS's status (0 is success) and the handle to undo it.
+pub fn register(c: keymonk.keys.Chord, id: u32) -> (i32, u64) needs { Carbon } {
+    if std.os.target() is .MacOs {
+        let handle: u64 = 0u64
+        let st = Carbon.register(c.code, c.carbon(), HotId { sig: SIGNATURE, id }, Carbon.app_target(), 0u32, mut handle)
+        return (st, handle)
+    }
+    (0i32, 0u64)
+}
+
+pub fn unregister(handle: u64) needs { Carbon } {
+    if std.os.target() is .MacOs { if handle != 0u64 { let _ = Carbon.unregister(handle) } }
+}
+
+/// Asks macOS to call Keymonk when one of its shortcuts is pressed.
+pub fn listen(host: u64) -> bool needs { Carbon, Callbacks } {
+    if std.os.target() is .MacOs {
+        let r: u64 = 0u64
+        // 'keyb', kEventHotKeyPressed.
+        return Carbon.on_event(Carbon.app_target(), Callbacks.on_key(), 1u64, EventSpec { cls: 0x6B657962u32, kind: 5u32 }, host, mut r) == 0i32
+    }
+    let _ = Callbacks.on_key().is_null()
+    false
+}
+
+/// Builds the menu bar item and listens for light and dark changes.
+pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(cls) = Objc.new_class(Objc.object_class(), std.ffi.cstr_static("KeymonkHelper"), 0u64) else { return Bar {} }
+        let pick = Objc.sel(std.ffi.cstr_static("keymonkMenu:"))
+        let note = Objc.sel(std.ffi.cstr_static("keymonkLook:"))
+        let _ = Objc.add_method(cls, pick, Callbacks.on_menu(), std.ffi.cstr_static("v@:@"))
+        let _ = Objc.add_method(cls, note, Callbacks.on_note(), std.ffi.cstr_static("v@:@"))
+        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("host"), 8u64, 3u8, std.ffi.cstr_static("Q"))
+        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("item"), 8u64, 3u8, std.ffi.cstr_static("Q"))
+        let _ = Objc.add_ivar(cls, std.ffi.cstr_static("menu"), 8u64, 3u8, std.ffi.cstr_static("Q"))
+        Objc.finish_class(cls)
+        // `new` hands over ownership, so the helper lives as long as Keymonk does.
+        let .Some(helper) = Objc.make(cls) else { return Bar {} }
+        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("host")), host)
+        if Objc.notes(Objc.notes_class()) is .Some(center) {
+            if ns("AppleInterfaceThemeChangedNotification") is .Some(name) { Objc.observe(center, helper, note, name, 0u64) }
+        }
+        let .Some(sys) = Objc.bar(Objc.bar_class()) else { return Bar {} }
+        let .Some(it) = Objc.status_item(sys, -2.0) else { return Bar {} }
+        let item = Objc.retain(it) ?? it
+        let .Some(button) = Objc.button(item) else { return Bar {} }
+        if ns("Keymonk") is .Some(about) {
+            // The stacked keys from the app bundle, or a plain symbol when it runs outside one.
+            let own: Option<Obj> = match ns("KeymonkMenu") { .Some(name) => Objc.named_image(Objc.image_class(), name), .None => .None }
+            let plain: Option<Obj> = match ns("command.square") { .Some(sym) => Objc.symbol(Objc.image_class(), sym, about), .None => .None }
+            let shown: Option<Obj> = if own.is_some() { own } else { plain }
+            if shown is .Some(img) { Objc.set_template(img, true); Objc.set_image(button, img) }
+            Objc.set_tip(button, about)
+        }
+        let .Some(menu) = Objc.make(Objc.menu_class()) else { return Bar {} }
+        let pause: Option<Obj> = .None
+        let .Some(none) = ns("") else { return Bar {} }
+        for (title, tag) in [("Open Keymonk", TAG_OPEN), ("Search Shortcuts", TAG_SHEET), ("Pause Shortcuts", TAG_PAUSE), ("", 0i64), ("Quit Keymonk", TAG_QUIT)] {
+            if tag == 0i64 {
+                if Objc.separator(Objc.menu_item_class()) is .Some(line) { Objc.add_ready(menu, line) }
+                continue
+            }
+            let .Some(t) = ns(title) else { continue }
+            if Objc.add_item(menu, t, pick, none) is .Some(row) {
+                Objc.set_target(row, helper)
+                Objc.set_tag(row, tag)
+                if tag == TAG_PAUSE { pause = Objc.retain(row) }
+            }
+        }
+        // The item and its menu are kept for good, so their plain addresses stay valid.
+        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("item")), item.raw)
+        Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("menu")), menu.raw)
+        Objc.set_target(button, helper)
+        Objc.set_action(button, pick)
+        // Left and right button, on release.
+        let _ = Objc.send_action_on(button, 0x14u64)
+        return Bar { item: .Some(item), button: .Some(button), pause }
+    }
+    let _ = Callbacks.on_menu().is_null() || Callbacks.on_note().is_null()
+    Bar {}
+}
+
+/// Shows or hides the icon. Shortcuts work either way.
+pub fn show_icon(b: Bar, on: bool) needs { Objc } {
+    if std.os.target() is .MacOs { if b.item is .Some(i) { Objc.set_item_visible(i, on) } }
+}
+
+pub fn show_paused(b: Bar, paused: bool) needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        if b.button is .Some(o) { Objc.set_dimmed(o, paused) }
+        if b.pause is .Some(row) { if ns(if paused { "Resume Shortcuts" } else { "Pause Shortcuts" }) is .Some(t) { Objc.set_title(row, t) } }
+    }
+}
+
+/// A menu line whose shortcut was put aside, and what it was.
+@derive(Copy)
+pub struct MenuKey { priv item: Obj, priv key: Obj }
+
+/// Takes the shortcuts off Keymonk's own menus, so Command Q and the like can be recorded.
+pub fn silence_menu() -> Vec<MenuKey> needs { Objc } {
+    let out: Vec<MenuKey> = []
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(app) = Objc.app(Objc.app_class()) else { return out }
+        let .Some(bar) = Objc.main_menu(app) else { return out }
+        let .Some(none) = ns("") else { return out }
+        for i in 0i64..Objc.menu_count(bar) {
+            let .Some(top) = Objc.menu_at(bar, i) else { continue }
+            let .Some(menu) = Objc.submenu(top) else { continue }
+            for j in 0i64..Objc.menu_count(menu) {
+                let .Some(item) = Objc.menu_at(menu, j) else { continue }
+                let .Some(key) = Objc.menu_key(item) else { continue }
+                if (Objc.utf8(key) ?? "").is_empty() { continue }
+                // Kept until they're put back.
+                let .Some(kept) = Objc.retain(key) else { continue }
+                let .Some(line) = Objc.retain(item) else { continue }
+                Objc.set_menu_key(item, none)
+                out.push(MenuKey { item: line, key: kept })
+            }
+        }
+    }
+    out
+}
+
+pub fn restore_menu(list: Vec<MenuKey>) needs { Objc } {
+    if std.os.target() is .MacOs { for m in list { Objc.set_menu_key(m.item, m.key); Objc.release(m.item); Objc.release(m.key) } }
+}
+
+/// Where macOS keeps an app, wherever it was installed, or "" when it isn't on this Mac.
+pub fn path_of_app(id: str) -> str needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(ws) = Objc.workspace(Objc.workspace_class()) else { return "" }
+        let .Some(name) = ns(id) else { return "" }
+        let .Some(url) = Objc.app_url(ws, name) else { return "" }
+        let .Some(p) = Objc.url_path(url) else { return "" }
+        return Objc.utf8(p) ?? ""
+    }
+    let _ = id
+    ""
+}
+
+/// The id of the app in front, or "".
+pub fn front_app() -> str needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(ws) = Objc.workspace(Objc.workspace_class()) else { return "" }
+        let .Some(app) = Objc.front(ws) else { return "" }
+        let .Some(id) = Objc.bundle_id(app) else { return "" }
+        return Objc.utf8(id) ?? ""
+    }
+    ""
+}
+
+/// Hides every running copy of the app, or asks it to quit. False when it isn't running.
+pub fn each_running(id: str, quit: bool) -> bool needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(name) = ns(id) else { return false }
+        let .Some(list) = Objc.running(Objc.running_class(), name) else { return false }
+        let n = Objc.count(list)
+        for i in 0..n {
+            if Objc.at(list, i) is .Some(app) { let _ = if quit { Objc.terminate(app) } else { Objc.hide(app) } }
+        }
+        return n > 0
+    }
+    false
+}
+
+/// The id inside an app bundle, such as com.apple.Safari.
+pub fn id_at(path: str) -> str needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(p) = ns(path) else { return "" }
+        let .Some(b) = Objc.bundle_at(Objc.bundle_class(), p) else { return "" }
+        let .Some(id) = Objc.bundle_id(b) else { return "" }
+        return Objc.utf8(id) ?? ""
+    }
+    ""
+}
+
+/// Whether Keymonk runs as Keymonk.app, which starting at login and permissions need.
+pub fn in_bundle() -> bool needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(b) = Objc.main_bundle(Objc.bundle_class()) else { return false }
+        let .Some(p) = Objc.bundle_path(b) else { return false }
+        return (Objc.utf8(p) ?? "").ends_with(".app")
+    }
+    false
+}
+
+pub fn is_dark() -> bool needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(d) = Objc.defaults(Objc.defaults_class()) else { return true }
+        let .Some(k) = ns("AppleInterfaceStyle") else { return true }
+        let .Some(v) = Objc.default_string(d, k) else { return false }
+        return (Objc.utf8(v) ?? "") == "Dark"
+    }
+    true
+}
+
+/// The shortcuts macOS itself has turned on, from System Settings > Keyboard.
+pub fn system_keys() -> Vec<keymonk.keys.Chord> needs { Carbon, Objc, Press } {
+    let out: Vec<keymonk.keys.Chord> = []
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let raw: u64 = 0u64
+        if Carbon.system_keys(mut raw) != 0i32 || raw == 0u64 { return out }
+        defer Press.free(raw)
+        // A CFArray of dictionaries can be used as an NSArray.
+        let list = Obj { raw }
+        let .Some(k_code) = ns("kHISymbolicHotKeyCode") else { return out }
+        let .Some(k_mods) = ns("kHISymbolicHotKeyModifiers") else { return out }
+        let .Some(k_on) = ns("kHISymbolicHotKeyEnabled") else { return out }
+        for i in 0..Objc.count(list) {
+            let .Some(d) = Objc.at(list, i) else { continue }
+            let .Some(on) = Objc.value_for(d, k_on) else { continue }
+            if Objc.integer(on) == 0i64 { continue }
+            let .Some(code) = Objc.value_for(d, k_code) else { continue }
+            let .Some(mods) = Objc.value_for(d, k_mods) else { continue }
+            let c = Objc.integer(code)
+            let m = Objc.integer(mods)
+            if c < 0i64 || c > 127i64 || m < 0i64 || m > 0xFFFFi64 { continue }
+            out.push(keymonk.keys.from_carbon(c.to_u32(), m.to_u32()))
+        }
+    }
+    out
+}
+
+pub fn may_press() -> bool needs { Press } {
+    if std.os.target() is .MacOs { return Press.allowed() }
+    false
+}
+
+/// Shows macOS's own request. It appears once; after that the person uses System Settings.
+pub fn ask_to_press() needs { Press } {
+    if std.os.target() is .MacOs { let _ = Press.ask() }
+}
+
+/// Presses and releases a shortcut in whichever app is in front.
+pub fn press(c: keymonk.keys.Chord) needs { Press } {
+    if std.os.target() is .MacOs {
+        for down in [true, false] {
+            let ev = Press.key_event(0u64, c.code.to_u16(), down)
+            if ev == 0u64 { return }
+            Press.set_flags(ev, c.event_flags())
+            Press.post(0u32, ev)
+            Press.free(ev)
+        }
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Login { Off, On, NeedsApproval, Unavailable }
+
+pub fn login() -> Login needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        if !in_bundle() { return Login.Unavailable }
+        let .Some(s) = Objc.login_item(Objc.login_class()) else { return Login.Unavailable }
+        let st = Objc.login_status(s)
+        return if st == 1i64 { Login.On } else if st == 2i64 { Login.NeedsApproval } else { Login.Off }
+    }
+    Login.Unavailable
+}
+
+pub fn set_login(on: bool) -> bool needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(s) = Objc.login_item(Objc.login_class()) else { return false }
+        return if on { Objc.login_on(s, 0u64) } else { Objc.login_off(s, 0u64) }
+    }
+    false
+}
+
+/// Whether the person logged in within the last minute, going by when the Finder started.
+/// Keymonk then starts quietly instead of opening its window.
+pub fn just_logged_in() -> bool needs { Objc } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(name) = ns("com.apple.finder") else { return false }
+        let .Some(list) = Objc.running(Objc.running_class(), name) else { return false }
+        if Objc.count(list) == 0 { return false }
+        let .Some(app) = Objc.at(list, 0u64) else { return false }
+        let .Some(d) = Objc.launch_date(app) else { return false }
+        return Objc.since_now(d) > -60.0
+    }
+    false
+}

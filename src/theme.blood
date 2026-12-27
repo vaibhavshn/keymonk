@@ -1,0 +1,47 @@
+/// Keymonk's colours: plain greys, and one blue that marks what you can press or have turned on.
+/// Nothing else is coloured except a warning, an error, and the icons of your own apps.
+namespace keymonk
+
+@derive(Copy)
+pub struct Theme {
+    pub dark: bool
+    /// The page, the sidebar, and boxes raised off either.
+    pub main: u32
+    pub side: u32
+    pub raised: u32
+    /// Lines between things, and the firmer edge of buttons and fields.
+    pub border: u32
+    pub edge: u32
+    /// The face of a small key.
+    pub key: u32
+    pub text: u32
+    pub dim: u32
+    pub faint: u32
+    /// Filled buttons and switches, and the ink that goes on them.
+    pub accent: u32
+    pub on_accent: u32
+    /// The accent as text or a thin line, and as a quiet fill behind what's chosen.
+    pub accent_ink: u32
+    pub chosen: u32
+    pub good: u32
+    pub warn: u32
+    pub bad: u32
+}
+
+pub const LIGHT: Theme = Theme {
+    dark: false,
+    main: 0xFFFFFFu32, side: 0xF6F6F5u32, raised: 0xFFFFFFu32, border: 0xEAEAE9u32, edge: 0xD7D7D5u32, key: 0xF0F0EFu32,
+    text: 0x1C1C1Cu32, dim: 0x5E5E5Cu32, faint: 0x6E6E6Cu32,
+    accent: 0x2360C5u32, on_accent: 0xFFFFFFu32, accent_ink: 0x2360C5u32, chosen: 0xEAF0FAu32,
+    good: 0x2F7548u32, warn: 0x8F5A0Au32, bad: 0xB93A2Eu32,
+}
+
+pub const DARK: Theme = Theme {
+    dark: true,
+    main: 0x1E1E1Eu32, side: 0x181818u32, raised: 0x2A2A2Au32, border: 0x2D2D2Du32, edge: 0x3F3F3Fu32, key: 0x303030u32,
+    text: 0xECECECu32, dim: 0xABABAAu32, faint: 0x919190u32,
+    accent: 0x3A72D0u32, on_accent: 0xFFFFFFu32, accent_ink: 0x8CB2F2u32, chosen: 0x2A313Du32,
+    good: 0x7DBE92u32, warn: 0xDDB062u32, bad: 0xEE8579u32,
+}
+
+pub fn theme(a: App) -> Theme { if a.dark { DARK } else { LIGHT } }

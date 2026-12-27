@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>app.keymonk.Keymonk</string>
+	<key>CFBundleName</key><string>Keymonk</string>
+	<key>CFBundleDisplayName</key><string>Keymonk</string>
+	<key>CFBundleExecutable</key><string>keymonk</string>
+	<key>CFBundleIconFile</key><string>Keymonk</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.3.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>LSUIElement</key><true/>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppleEventsUsageDescription</key><string>Your shortcuts use this to switch dark mode and to open new tabs in the apps you choose.</string>
+</dict>
+</plist>

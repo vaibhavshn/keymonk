@@ -1,0 +1,182 @@
+/// Shortcuts as people write them ("cmd+alt+s") and as macOS wants them (a key code and flags).
+namespace keymonk.keys
+
+pub const CMD: u8 = 1u8
+pub const SHIFT: u8 = 2u8
+pub const ALT: u8 = 4u8
+pub const CTRL: u8 = 8u8
+
+/// One key with its modifiers. `code` is the Mac's own number for the physical key.
+@derive(Copy, Eq)
+pub struct Chord {
+    pub code: u32
+    pub mods: u8 = 0u8
+}
+
+/// Key names on a US keyboard: the name in the file, its key code and how it's shown.
+const TABLE: [(str, u32, str); 86] = [
+    ("a", 0u32, "A"), ("s", 1u32, "S"), ("d", 2u32, "D"), ("f", 3u32, "F"), ("h", 4u32, "H"), ("g", 5u32, "G"),
+    ("z", 6u32, "Z"), ("x", 7u32, "X"), ("c", 8u32, "C"), ("v", 9u32, "V"), ("b", 11u32, "B"), ("q", 12u32, "Q"),
+    ("w", 13u32, "W"), ("e", 14u32, "E"), ("r", 15u32, "R"), ("y", 16u32, "Y"), ("t", 17u32, "T"), ("1", 18u32, "1"),
+    ("2", 19u32, "2"), ("3", 20u32, "3"), ("4", 21u32, "4"), ("6", 22u32, "6"), ("5", 23u32, "5"), ("equal", 24u32, "="),
+    ("9", 25u32, "9"), ("7", 26u32, "7"), ("minus", 27u32, "-"), ("8", 28u32, "8"), ("0", 29u32, "0"), ("rightbracket", 30u32, "]"),
+    ("o", 31u32, "O"), ("u", 32u32, "U"), ("leftbracket", 33u32, "["), ("i", 34u32, "I"), ("p", 35u32, "P"), ("return", 36u32, "Return"),
+    ("l", 37u32, "L"), ("j", 38u32, "J"), ("quote", 39u32, "'"), ("k", 40u32, "K"), ("semicolon", 41u32, ";"), ("backslash", 42u32, "\\"),
+    ("comma", 43u32, ","), ("slash", 44u32, "/"), ("n", 45u32, "N"), ("m", 46u32, "M"), ("period", 47u32, "."), ("tab", 48u32, "Tab"),
+    ("space", 49u32, "Space"), ("grave", 50u32, "`"), ("delete", 51u32, "Delete"), ("escape", 53u32, "Esc"),
+    ("f17", 64u32, "F17"), ("f18", 79u32, "F18"), ("f19", 80u32, "F19"), ("f20", 90u32, "F20"),
+    ("f5", 96u32, "F5"), ("f6", 97u32, "F6"), ("f7", 98u32, "F7"), ("f3", 99u32, "F3"), ("f8", 100u32, "F8"), ("f9", 101u32, "F9"),
+    ("f11", 103u32, "F11"), ("f13", 105u32, "F13"), ("f16", 106u32, "F16"), ("f14", 107u32, "F14"), ("f10", 109u32, "F10"),
+    ("f12", 111u32, "F12"), ("f15", 113u32, "F15"), ("home", 115u32, "Home"), ("pageup", 116u32, "Page Up"),
+    ("forwarddelete", 117u32, "Fwd Del"), ("f4", 118u32, "F4"), ("end", 119u32, "End"), ("f2", 120u32, "F2"),
+    ("pagedown", 121u32, "Page Down"), ("f1", 122u32, "F1"), ("left", 123u32, "\u{2190}"), ("right", 124u32, "\u{2192}"),
+    ("down", 125u32, "\u{2193}"), ("up", 126u32, "\u{2191}"), ("keypadplus", 69u32, "Num +"), ("keypadminus", 78u32, "Num -"),
+    ("keypadenter", 76u32, "Enter"), ("keypad0", 82u32, "Num 0"), ("section", 10u32, "\u{00A7}"),
+]
+
+/// Other spellings people use in the file.
+priv fn alias(w: str) -> str {
+    match w {
+        "=" | "+" => "equal", "-" => "minus", "]" => "rightbracket", "[" => "leftbracket", "'" => "quote",
+        ";" => "semicolon", "\\" => "backslash", "," => "comma", "/" => "slash", "." => "period", "`" => "grave",
+        "enter" => "return", "esc" => "escape", "backspace" => "delete", "del" => "forwarddelete",
+        _ => w.clone(),
+    }
+}
+
+priv fn mod_bit(w: str) -> u8 {
+    match w {
+        "cmd" | "command" | "super" => CMD,
+        "shift" => SHIFT,
+        "alt" | "option" | "opt" => ALT,
+        "ctrl" | "control" => CTRL,
+        _ => 0u8,
+    }
+}
+
+pub fn code_of(name: str) -> Option<u32> {
+    let n = alias(name)
+    for (word, code, _) in TABLE { if word == n { return .Some(code) } }
+    .None
+}
+
+pub fn name_of(code: u32) -> Option<str> {
+    for (word, c, _) in TABLE { if c == code { return .Some(word.clone()) } }
+    .None
+}
+
+/// How a key is written on its cap.
+pub fn cap_of(code: u32) -> str {
+    for (_, c, shown) in TABLE { if c == code { return shown.clone() } }
+    "Key $code"
+}
+
+pub fn is_function(code: u32) -> bool {
+    match name_of(code) {
+        .Some(n) => n.len() >= 2 && n.byte(0) == 'f' && n.byte(1) >= '1' && n.byte(1) <= '9',
+        .None => false,
+    }
+}
+
+/// Reads "cmd+alt+s". Order and case don't matter.
+pub fn parse(text: str) -> Option<Chord> {
+    let mods: u8 = 0u8
+    let code: Option<u32> = .None
+    let t = lower(text.trim())
+    if t.is_empty() { return .None }
+    // "cmd++" means the plus key.
+    let body = if t.ends_with("++") { "${t[0..t.len() - 1]}equal" } else { t }
+    for part in body.split("+") {
+        let w = part.trim()
+        if w.is_empty() { return .None }
+        let b = mod_bit(w)
+        if b != 0u8 { mods = mods | b; continue }
+        if code.is_some() { return .None }
+        code = code_of(w)
+        if code.is_none() { return .None }
+    }
+    match code { .Some(c) => .Some(Chord { code: c, mods }), .None => .None }
+}
+
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32u8 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}
+
+/// The spelling used in the file, always in the same order.
+pub fn Chord.text(c: Chord) -> str {
+    let out = ""
+    if c.mods & CTRL != 0u8 { out.push("ctrl+") }
+    if c.mods & ALT != 0u8 { out.push("alt+") }
+    if c.mods & SHIFT != 0u8 { out.push("shift+") }
+    if c.mods & CMD != 0u8 { out.push("cmd+") }
+    match name_of(c.code) { .Some(n) => out.push(n), .None => out.push("key${c.code}") }
+    out
+}
+
+/// The keycaps to draw, in the order Apple writes them.
+pub fn Chord.caps(c: Chord) -> Vec<str> {
+    let out = mod_caps(c.mods)
+    out.push(cap_of(c.code))
+    out
+}
+
+pub fn mod_caps(mods: u8) -> Vec<str> {
+    let out: Vec<str> = []
+    if mods & CTRL != 0u8 { out.push("\u{2303}") }
+    if mods & ALT != 0u8 { out.push("\u{2325}") }
+    if mods & SHIFT != 0u8 { out.push("\u{21E7}") }
+    if mods & CMD != 0u8 { out.push("\u{2318}") }
+    out
+}
+
+/// The same shortcut in words, for messages and screen readers.
+pub fn Chord.words(c: Chord) -> str {
+    let out = ""
+    if c.mods & CTRL != 0u8 { out.push("Control ") }
+    if c.mods & ALT != 0u8 { out.push("Option ") }
+    if c.mods & SHIFT != 0u8 { out.push("Shift ") }
+    if c.mods & CMD != 0u8 { out.push("Command ") }
+    out.push(cap_of(c.code))
+    out
+}
+
+/// Why this can't be a shortcut that works everywhere, or "" when it can.
+pub fn Chord.problem(c: Chord) -> str {
+    if c.mods & (CMD | ALT | CTRL) != 0u8 { return "" }
+    if is_function(c.code) { return "" }
+    "Add Command, Option or Control, so normal typing isn't affected."
+}
+
+/// The flags `RegisterEventHotKey` takes.
+pub fn Chord.carbon(c: Chord) -> u32 {
+    let m: u32 = 0u32
+    if c.mods & CMD != 0u8 { m = m | 0x100u32 }
+    if c.mods & SHIFT != 0u8 { m = m | 0x200u32 }
+    if c.mods & ALT != 0u8 { m = m | 0x800u32 }
+    if c.mods & CTRL != 0u8 { m = m | 0x1000u32 }
+    m
+}
+
+pub fn from_carbon(code: u32, m: u32) -> Chord {
+    let mods: u8 = 0u8
+    if m & 0x100u32 != 0u32 { mods = mods | CMD }
+    if m & 0x200u32 != 0u32 { mods = mods | SHIFT }
+    if m & 0x800u32 != 0u32 { mods = mods | ALT }
+    if m & 0x1000u32 != 0u32 { mods = mods | CTRL }
+    Chord { code, mods }
+}
+
+/// The flags a made-up key press carries.
+pub fn Chord.event_flags(c: Chord) -> u64 {
+    let m: u64 = 0u64
+    if c.mods & CMD != 0u8 { m = m | 0x100000u64 }
+    if c.mods & SHIFT != 0u8 { m = m | 0x20000u64 }
+    if c.mods & ALT != 0u8 { m = m | 0x80000u64 }
+    if c.mods & CTRL != 0u8 { m = m | 0x40000u64 }
+    m
+}

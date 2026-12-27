@@ -1,0 +1,210 @@
+namespace keymonk
+
+// Each test plays the events Blood's Mac window sends for those presses, in the same order:
+// modifiers as they change, a key with its Mac key code, plain typing as a character only, and
+// the key again when it's let go. (Blood sends no release for keys pressed with Command.)
+
+const NONE: u32 = 0u32
+const CMD: u32 = 1u32
+const SHIFT: u32 = 2u32
+const ALT: u32 = 4u32
+const CTRL: u32 = 8u32
+const REPEAT: u32 = 16u32
+
+priv fn mods(mut a: App, m: u32) { let _ = recorder_event(mut a, ui.engine.EV_MODS, m, 0, 0) }
+priv fn key(mut a: App, m: u32, ch: i32, code: i32) -> bool { recorder_event(mut a, ui.engine.EV_KEY, m, ch, code) }
+priv fn text(mut a: App, m: u32, ch: i32) -> bool { recorder_event(mut a, ui.engine.EV_TEXT, m, 0, ch) }
+priv fn up(mut a: App, m: u32, ch: i32, code: i32) { let _ = recorder_event(mut a, ui.engine.EV_KEY_UP, m, ch, code) }
+
+/// A new shortcut that is waiting for its keys.
+priv fn waiting() -> App {
+    let a = demo_empty()
+    a.now = 1_000_000_000u64
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .DarkMode })
+    assert a.rec == Rec.Keys
+    a.todo.clear()
+    a
+}
+
+priv fn has(a: App, d: Do) -> bool { for x in a.todo { match (x, d) { (.Register, .Register) => return true, (.Blur, .Blur) => return true, _ => {} } }; false }
+
+test "clicking a box that already waits keeps it waiting" {
+    let a = waiting()
+    update(mut a, Msg.Record { rec: .Keys })
+    update(mut a, Msg.Record { rec: .Keys })
+    assert a.rec == Rec.Keys
+    mods(mut a, CTRL)
+    mods(mut a, CTRL | ALT)
+    assert key(mut a, CTRL | ALT, 100, 2)
+    assert a.rec == Rec.Off && a.draft.keys == keymonk.keys.parse("ctrl+alt+d")
+}
+
+test "a new shortcut takes the keyboard from the search box and stops the others firing" {
+    let a = demo_full()
+    update(mut a, Msg.New)
+    a.todo.clear()
+    update(mut a, Msg.PickKind { kind: .DarkMode })
+    assert has(a, Do.Blur) && has(a, Do.Register)
+    let twice: Vec<u32> = []
+    assert wanted(a, mut twice).is_empty()
+}
+
+test "every letter, digit and named key records with every pair of modifiers" {
+    for m in [CMD, ALT, CTRL, CMD | SHIFT, CTRL | ALT, CTRL | ALT | CMD, CTRL | ALT | CMD | SHIFT] {
+        for code in 0u32..127u32 {
+            if keymonk.keys.name_of(code).is_none() || code == 53u32 { continue }
+            let a = waiting()
+            mods(mut a, m)
+            assert key(mut a, m, 97, code.to_i32())
+            assert a.rec == Rec.Off
+            assert a.draft.keys == .Some(keymonk.keys.Chord { code, mods: m.to_u8() })
+        }
+    }
+}
+
+test "holding the keys down can't run what was just recorded" {
+    let a = demo_full()
+    update(mut a, Msg.Go { page: .Leader })
+    update(mut a, Msg.Record { rec: .Leader })
+    mods(mut a, CTRL | ALT)
+    assert key(mut a, CTRL | ALT, 106, 38)
+    assert a.set.leader == keymonk.keys.parse("ctrl+alt+j") && a.rec == Rec.Off
+    let twice: Vec<u32> = []
+    // Still down: nothing is registered, and the repeats go nowhere.
+    assert a.held && wanted(a, mut twice).is_empty()
+    assert key(mut a, CTRL | ALT | REPEAT, 106, 38)
+    a.todo.clear()
+    fired(mut a, keymonk.store.LEADER_ID)
+    assert a.todo.is_empty()
+    up(mut a, CTRL | ALT, 106, 38)
+    assert !a.held && has(a, Do.Register) && !wanted(a, mut twice).is_empty()
+}
+
+test "Command keys, which send no release, let go with the modifier" {
+    let a = waiting()
+    mods(mut a, CMD)
+    assert key(mut a, CMD, 115, 1)
+    // Repeats of Command S must not save the page.
+    assert key(mut a, CMD | REPEAT, 115, 1)
+    assert a.held && a.page == Page.Edit
+    mods(mut a, NONE)
+    assert !a.held
+}
+
+test "a repeat from a key held since before doesn't count" {
+    let a = waiting()
+    assert key(mut a, REPEAT, 13, 36)
+    assert text(mut a, REPEAT, 107)
+    assert a.rec == Rec.Keys && a.rec_note.is_empty()
+}
+
+test "keys something else took are explained, and the next try still works" {
+    let a = waiting()
+    mods(mut a, CTRL)
+    assert a.rec_mods == 8u8
+    mods(mut a, CTRL | SHIFT)
+    mods(mut a, NONE)
+    assert a.rec == Rec.Keys && a.rec_hint && !a.rec_note.is_empty()
+    mods(mut a, ALT)
+    assert !a.rec_hint && a.rec_note.is_empty()
+    assert key(mut a, ALT, 32, 49)
+    assert a.draft.keys == keymonk.keys.parse("alt+space")
+    // Shift alone is only typing.
+    let b = waiting()
+    mods(mut b, SHIFT)
+    mods(mut b, NONE)
+    assert !b.rec_hint
+}
+
+test "a refused key and its modifiers going up keep the reason on screen" {
+    let a = waiting()
+    mods(mut a, SHIFT)
+    assert text(mut a, SHIFT, 65)
+    let why = a.rec_note.clone()
+    assert !why.is_empty()
+    mods(mut a, NONE)
+    assert a.rec_note == why && a.rec == Rec.Keys && !a.rec_hint
+}
+
+test "losing the window to Spotlight says so" {
+    let a = waiting()
+    mods(mut a, CMD)
+    assert !recorder_event(mut a, ui.engine.EV_BLUR, 0u32, 0, 0)
+    assert a.rec == Rec.Off && a.rec_hint
+    // Just switching away does not.
+    let b = waiting()
+    let _ = recorder_event(mut b, ui.engine.EV_BLUR, 0u32, 0, 0)
+    assert b.rec == Rec.Off && !b.rec_hint
+}
+
+test "Option turning a key into a symbol or an accent still records the key" {
+    let a = waiting()
+    mods(mut a, ALT)
+    // Option D typed a symbol.
+    assert recorder_event(mut a, ui.engine.EV_COMMIT, 0u32, 3, 0x2202)
+    up(mut a, ALT, 100, 2)
+    assert a.draft.keys == keymonk.keys.parse("alt+d")
+    // Option E starts an accent, and Option was let go first.
+    let b = waiting()
+    mods(mut b, ALT)
+    assert recorder_event(mut b, ui.engine.EV_PREEDIT, 2u32, 0, 2)
+    mods(mut b, NONE)
+    up(mut b, NONE, 101, 14)
+    assert b.draft.keys == keymonk.keys.parse("alt+e")
+}
+
+test "F13 to F20 record, though they only show when let go" {
+    let a = waiting()
+    up(mut a, NONE, 0, 105)
+    assert a.draft.keys == keymonk.keys.parse("f13") && a.rec == Rec.Off && !a.held
+    // Letting go of any other key changes nothing.
+    let b = waiting()
+    up(mut b, NONE, 13, 36)
+    assert b.rec == Rec.Keys && b.rec_note.is_empty()
+}
+
+test "the leader's letter records on a keyboard that types another script" {
+    let a = demo_empty()
+    update(mut a, Msg.New)
+    update(mut a, Msg.PickKind { kind: .Mute })
+    update(mut a, Msg.Record { rec: .Letter })
+    // The M key on a Hindi keyboard.
+    assert text(mut a, NONE, 0x0938)
+    assert a.rec == Rec.Letter
+    up(mut a, NONE, 0x0938, 46)
+    assert a.draft.leader == "m" && a.rec == Rec.Off
+}
+
+test "Escape cancels, Delete clears, and waiting a while offers help" {
+    let a = waiting()
+    a.draft.keys = keymonk.keys.parse("f6")
+    assert key(mut a, NONE, 27, 53)
+    assert a.rec == Rec.Off && a.draft.keys.is_some() && !a.held
+    update(mut a, Msg.Record { rec: .Keys })
+    assert key(mut a, NONE, 127, 51)
+    assert a.draft.keys.is_none()
+    update(mut a, Msg.Record { rec: .Keys })
+    a.now += 5_000_000_000u64
+    recorder_waits(mut a)
+    assert !a.rec_hint
+    a.now += 2_000_000_000u64
+    recorder_waits(mut a)
+    assert a.rec_hint && a.rec == Rec.Keys
+}
+
+test "asking for no focus really takes the keyboard from a text field" {
+    let a = demo_full()
+    let host = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    scene.prefer(.Instant)
+    update(mut a, Msg.New)
+    settle(a, mut scene, mut host)
+    scene.input_with(mut a, ui.Input.Focus { id: field_id(a, "pick") }, draw, on)
+    settle(a, mut scene, mut host)
+    assert !scene.focused().is_none()
+    scene.input_with(mut a, ui.Input.Focus { id: ui.Id.none() }, draw, on)
+    settle(a, mut scene, mut host)
+    assert scene.focused().is_none()
+    scene.close()
+}

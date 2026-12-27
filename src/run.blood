@@ -1,0 +1,163 @@
+/// Carrying out shortcuts: starting programs, pressing keys, and saying what went wrong.
+namespace keymonk
+
+/// A program a shortcut started and that hasn't finished yet.
+pub struct Job {
+    pub child: std.sys.IoChild
+    pub label: str
+    /// The app being controlled, for the message when macOS blocks it.
+    pub controls: str = ""
+    pub command: bool = false
+    /// When it started, and whether Keymonk ended it itself, which is no failure.
+    pub since: u64 = 0
+    pub ended: bool = false
+    /// The end of what it wrote to its error output.
+    pub err: std.bytes.Bytes
+}
+
+/// Keys waiting for their app to come to the front.
+pub struct Waiting {
+    pub on: bool = false
+    pub id: str = ""
+    pub name: str = ""
+    pub keys: str = ""
+    pub since: u64 = 0
+    pub front_at: u64 = 0
+}
+
+pub const MAX_JOBS: u64 = 40
+
+/// Starts a program with no shell in between. Answers why it couldn't, or "".
+pub fn start(mut jobs: Vec<Job>, step: keymonk.actions.Step, command: bool) -> str needs { std.sys.Process, std.sys.Clock } {
+    let .Run { program, args, folder, label, controls } = step else { return "" }
+    if jobs.len() >= MAX_JOBS { return "Too many commands are still running." }
+    let cmd = std.sys.command(program)
+    for x in args { std.sys.arg(mut cmd, x) }
+    if !folder.is_empty() { std.sys.in_dir(mut cmd, folder) }
+    match move try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: true, reset_sigpipe: true }) {
+        .Ok(child) => { jobs.push(Job { since: std.sys.Clock.now(), child: move child, label: label.clone(), controls: controls.clone(), command, err: std.bytes.Bytes.new() }); "" }
+        .Err(_) => if folder.is_empty() { "Couldn't start ${keymonk.actions.last_part(program)}." } else { "Couldn't run it in $folder. Check that the folder exists." },
+    }
+}
+
+/// How long the loop may sleep while programs run: briefly for one that just started, so its
+/// failure shows at once, and longer for a server or a watcher that runs all day.
+pub fn nap(jobs: Vec<Job>, now: u64) -> u64 {
+    if jobs.is_empty() { return 1000 }
+    for j in jobs { if now < j.since + 3_000_000_000u64 { return 40 } }
+    500
+}
+
+/// Collects programs that finished. Answers a message for each one that failed.
+pub fn collect(mut jobs: Vec<Job>, mut rx: std.bytes.Bytes) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < jobs.len() {
+        let over = read_err(mut jobs[i], mut rx)
+        let gone: Option<std.sys.Exit> = match try jobs[i].child.try_wait() { .Ok(e) => e, .Err(_) => .Some(std.sys.Exit.Unknown) }
+        let _ = over
+        let .Some(e) = gone else { i += 1; continue }
+        let _ = read_err(mut jobs[i], mut rx)
+        if jobs.try_remove(i) is .Some(j) {
+            let Job { child, label, controls, command, err, ended, .. } = move j
+            let _ = try std.sys.IoChild.wait(move child)
+            let said = failure(e, label, controls, command, std.text.from_utf8_lossy(err.view_of()))
+            if !said.is_empty() && !ended { out.push(said) }
+        } else { i += 1 }
+    }
+    out
+}
+
+/// Stops watching what's still running, without ending it.
+pub fn let_go(move jobs: Vec<Job>) needs { std.sys.Process } {
+    for j in move jobs {
+        let Job { child, .. } = move j
+        match std.sys.IoChild.detach(move child) { .Ok(_) => {}, .Err(e) => { let std.sys.IoDetachError { child: left, .. } = move e; std.sys.IoChild.abort(move left) } }
+    }
+}
+
+priv fn read_err(mut j: Job, mut rx: std.bytes.Bytes) -> bool {
+    let n: u64 = 0
+    while n < 16 {
+        n += 1
+        rx.clear()
+        match try j.child.read_stderr_within(mut rx, 0) {
+            .Ok(0) => return true,
+            .Ok(_) => {
+                // Only the last few lines matter.
+                if j.err.len() > 16384 { let keep = std.bytes.Bytes.new(); let all = j.err.view_of(); keep.push_bytes(all[all.len - 4096..all.len]); j.err = move keep }
+                j.err.push_bytes(rx.view_of())
+            }
+            .Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// What to tell the person about a program that ended, or "" when it went fine.
+pub fn failure(e: std.sys.Exit, label: str, controls: str, command: bool, err: str) -> str {
+    let code: u8 = match e { .Code { code } => code, .Signal { .. } => 1u8, .Unknown => 0u8 }
+    if code == 0u8 { return "" }
+    if !controls.is_empty() && (err.contains("-1743") || err.contains("Not authorized")) {
+        return "macOS didn't let Keymonk control $controls. Allow it in Permissions, under Automation."
+    }
+    if !controls.is_empty() && (err.contains("-1728") || err.contains("-10814")) { return "Couldn't find $controls on this Mac." }
+    let last = last_line(err)
+    let what = short(label, 48)
+    if command { return if last.is_empty() { "\"$what\" failed (code $code)." } else { "\"$what\" failed: ${short(last, 120)}" } }
+    if last.is_empty() { "$what didn't work." } else { "$what didn't work: ${short(last, 120)}" }
+}
+
+priv fn last_line(s: str) -> str {
+    let out = ""
+    for l in s.lines() { let t = l.trim(); if !t.is_empty() { out = t.clone() } }
+    out
+}
+
+pub fn short(s: str, most: u64) -> str {
+    let one = s.replace("\n", " ")
+    if one.len() <= most { return one }
+    "${one[0..cut_at(one, most)].trim()}\u{2026}"
+}
+
+/// Every app in the usual places, by name.
+pub fn find_apps(home: str) -> Vec<AppEntry> needs { std.sys.Fs, keymonk.mac.Objc } {
+    let out: Vec<AppEntry> = []
+    for dir in ["/Applications", "/System/Applications", "/System/Applications/Utilities", "/System/Cryptexes/App/System/Applications", "$home/Applications"] { scan(dir, 0, mut out) }
+    add_app("/System/Library/CoreServices/Finder.app", mut out)
+    out.sort_by { x, y => let a = keymonk.keys.lower(x.name); let b = keymonk.keys.lower(y.name); if a < b { Ordering.Less } else if b < a { Ordering.Greater } else { Ordering.Equal } }
+    out
+}
+
+/// Adds apps your shortcuts use that live somewhere else, so they get their own icon too and
+/// aren't called missing.
+pub fn add_used(mut a: App) needs { keymonk.mac.Objc } {
+    for s in a.items {
+        let id = s.action.app_id.clone()
+        if id.is_empty() { continue }
+        let have = false
+        for e in a.apps { if e.id == id { have = true; break } }
+        if have { continue }
+        let path = keymonk.mac.path_of_app(id)
+        if path.is_empty() { continue }
+        let file = keymonk.actions.last_part(path)
+        a.apps.push(AppEntry { name: if file.ends_with(".app") { file[0..file.len() - 4].clone() } else { file }, id, path })
+    }
+}
+
+priv fn scan(dir: str, depth: u64, mut out: Vec<AppEntry>) needs { std.sys.Fs, keymonk.mac.Objc } {
+    let list = match try std.sys.Fs.list(dir) { .Ok(l) => l, .Err(_) => return }
+    for e in list {
+        if e.name.starts_with(".") { continue }
+        let p = "$dir/${e.name}"
+        if e.name.ends_with(".app") { add_app(p, mut out) } else if depth == 0 && e.kind == std.sys.FileKind.Dir { scan(p, 1, mut out) }
+    }
+}
+
+priv fn add_app(path: str, mut out: Vec<AppEntry>) needs { keymonk.mac.Objc } {
+    let id = keymonk.mac.id_at(path)
+    if id.is_empty() { return }
+    for e in out { if e.id == id { return } }
+    let file = keymonk.actions.last_part(path)
+    out.push(AppEntry { name: file[0..file.len() - 4].clone(), id, path: path.clone() })
+}

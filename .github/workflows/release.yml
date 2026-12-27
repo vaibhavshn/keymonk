@@ -1,0 +1,82 @@
+# Makes a Mac release when a new version reaches main. Other branches never run this.
+#
+# The version is in package.blood, src/model.blood and assets/Info.plist. A push to main that
+# leaves it alone makes no release.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      new: ${{ steps.read.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: tools/version.sh >> "$GITHUB_OUTPUT"
+
+  mac:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BLOOD_VERSION: 0.0.23
+      BLOOD_SHA256: f211878a859e2c230a952092a10b07979783afc18d68ab321f4ea927c3e34355
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blood
+        run: |
+          file="blood-$BLOOD_VERSION-macos-arm64.tar.gz"
+          mkdir -p "$RUNNER_TEMP/blood" && cd "$RUNNER_TEMP/blood"
+          curl -fsSLO --retry 3 "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/$file"
+          echo "$BLOOD_SHA256  $file" | shasum -a 256 -c -
+          tar xzf "$file"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: |
+          blood pkg fetch
+          blood test
+
+      - name: Build Keymonk.app
+        run: |
+          tools/make-app.sh
+          test "$(build/Keymonk.app/Contents/MacOS/keymonk --version)" = "Keymonk $VERSION"
+          ditto -c -k --keepParent build/Keymonk.app "build/Keymonk-$VERSION-arm64.zip"
+
+      - name: Release
+        run: |
+          gh release create "v$VERSION" "build/Keymonk-$VERSION-arm64.zip" \
+            --target "$GITHUB_SHA" --title "Keymonk $VERSION" --notes-file - <<EOF
+          For Apple silicon Macs with macOS 15 or newer. The README has the install steps.
+
+          This build isn't notarized by Apple, so macOS blocks the first launch. Allow it in
+          System Settings, Privacy & Security, with Open Anyway.
+          EOF
+
+      - name: Point Homebrew at it
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --ff-only origin main
+          tools/write-cask.sh "$VERSION" "build/Keymonk-$VERSION-arm64.zip"
+          git add Casks/keymonk.rb
+          git commit -m "Point Homebrew at Keymonk $VERSION"
+          git push origin HEAD:main

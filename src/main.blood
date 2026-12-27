@@ -1,0 +1,585 @@
+/// Starting up, the main loop, and everything the pages ask for that touches the Mac.
+namespace keymonk
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.SystemEnv,
+        std.sys.FsSys,
+        std.sys.SystemFs,
+        std.sys.SystemStdio,
+        std.sys.SystemProcess,
+        std.sys.Clock.Live,
+        ui.WindowHost,
+        ui.desktop.Host.Live,
+        keymonk.Live,
+        keymonk.mac.Carbon,
+        keymonk.mac.Press,
+        keymonk.mac.Objc,
+        keymonk.mac.Callbacks,
+    } {
+        std.sys.Process.ignore_sigpipe()
+        run(std.os.args())
+    }
+}
+
+pub const HELP: str = """
+Keymonk: your own keyboard shortcuts for opening apps and doing things on a Mac.
+
+keymonk                   start it, or open keymonk.app
+  --check                 read the shortcuts file and say what's wrong with it
+  --screenshot FILE.png   draw one frame offscreen and save it
+  --view NAME             which page the screenshot shows
+  --size WxH              its size in points
+"""
+
+/// Keymonk's shortcuts as macOS knows them, so they can be taken back.
+pub struct Keys { pub handles: Vec<u64> = [] }
+
+/// What the loop keeps besides the state.
+pub struct Desk {
+    pub keys: Keys = Keys {}
+    pub bar: keymonk.mac.Bar = keymonk.mac.Bar {}
+    /// The menu's own shortcuts, put aside while keys are recorded.
+    pub menu: Vec<keymonk.mac.MenuKey> = []
+    pub jobs: Vec<Job> = []
+    pub waiting: Waiting = Waiting {}
+    pub paths: keymonk.store.Paths
+    /// The file as Keymonk last read or wrote it, to notice edits made elsewhere.
+    pub seen: i64 = 0i64
+    pub shown: bool = false
+    pub focused: bool = false
+    pub hud: bool = false
+    pub sheet: bool = false
+    pub show_sheet: bool = false
+    pub hide_sheet: bool = false
+    pub place_sheet: bool = false
+    pub blur: bool = false
+    pub look: bool = true
+    pub focus: str = ""
+    pub show_window: bool = false
+    pub copy: Option<str> = .None
+}
+
+pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Process, std.sys.Clock, ui.WindowHost, ui.desktop.Host, Live, keymonk.mac.Carbon, keymonk.mac.Press, keymonk.mac.Objc, keymonk.mac.Callbacks } {
+    let shot = ""
+    let view = "list"
+    let size: (f32, f32) = (900.0, 620.0)
+    let check = false
+    let i: u64 = 0
+    while i < words.len() {
+        let next = if i + 1 < words.len() { words[i + 1].clone() } else { "" }
+        match words[i] {
+            "--help" | "-h" => { std.sys.Stdio.write_out(HELP) ?? (); return 0 }
+            "--version" => { std.sys.Stdio.write_out("Keymonk $VERSION\n") ?? (); return 0 }
+            "--check" => check = true,
+            "--screenshot" => { shot = next; i += 1 }
+            "--view" => { view = next; i += 1 }
+            "--size" => {
+                let p = next.split("x")
+                if p.len() == 2 { size = ((std.num.parse_u64(p[0]) ?? 900).to_f32(), (std.num.parse_u64(p[1]) ?? 620).to_f32()) }
+                i += 1
+            }
+            _ => {}
+        }
+        i += 1
+    }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let paths = keymonk.store.paths(home, std.sys.Env.var("XDG_CONFIG_HOME") ?? "", std.sys.Env.var("KEYMONK_FILE") ?? "", std.os.target() is .MacOs)
+    if !shot.is_empty() { return screenshot(shot, view, size.0, size.1) }
+    if home.is_empty() { std.sys.Stdio.eprintln("keymonk: HOME isn't set, so there is nowhere to keep your shortcuts"); return 2 }
+
+    let a = App.fresh()
+    a.home = home.clone()
+    a.path = paths.file.clone()
+    a.now = std.sys.Clock.now()
+    let desk = Desk { paths }
+    let first = !(std.sys.Fs.exists(desk.paths.file) ?? false)
+    a.allowed = keymonk.store.read_allowed(desk.paths.approved)
+    if !first { read_file(mut a, mut desk) }
+    if check {
+        if !a.broken.is_empty() { std.sys.Stdio.eprintln(a.broken); stop(move desk); return 1 }
+        for p in a.problems { std.sys.Stdio.eprintln(p) }
+        std.sys.Stdio.write_out("${a.items.len()} shortcuts, ${a.review_count()} waiting for review\n") ?? ()
+        stop(move desk)
+        return if a.problems.is_empty() { 0 } else { 1 }
+    }
+
+    a.dark = if a.set.look == keymonk.store.Look.System { keymonk.mac.is_dark() } else { a.set.look == keymonk.store.Look.Dark }
+    let quiet = !first && a.review_count() == 0 && a.broken.is_empty() && keymonk.mac.just_logged_in()
+    let look = if a.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let sh = ui.Window.open(a.w, a.h, "Keymonk", look, ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true, min_w_pt: 680.0, min_h_pt: 460.0 })
+    if !sh.is_open() { std.sys.Stdio.eprintln("keymonk: the window could not be opened"); stop(move desk); return 2 }
+    let sheet = ui.Window.open(SHEET_W, a.sheet_h, "Keymonk shortcuts", look, ui.SurfaceMode.FloatingPanel { start_hidden: true, focus: ui.PanelFocus.NonActivating })
+    let hud = ui.Window.open(HUD_W, HUD_H, "Keymonk message", look, ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true })
+    if !sheet.is_open() || !hud.is_open() { std.sys.Stdio.eprintln("keymonk: a panel could not be opened"); stop(move desk); return 2 }
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    let sheet_scene = ui.Scene.open_in<Msg>(2u64, 1024u64, SHEET_W, a.sheet_h)
+    let hud_scene = ui.Scene.open_in<Msg>(3u64, 128u64, HUD_W, HUD_H)
+    // Rounds the panel's own corners; its plain backing would show as a square behind them.
+    let _ = sheet.set_glass(backing(a.dark))
+    sheet_scene.prefer(.Instant)
+    hud_scene.prefer(.Instant)
+
+    let host = sh.host_handle()
+    desk.bar = keymonk.mac.menu_bar(host)
+    keymonk.mac.show_icon(desk.bar, a.set.menu_bar)
+    let heard = keymonk.mac.listen(host)
+    a.system = keymonk.mac.system_keys()
+    register(mut a, mut desk)
+    if (std.os.target() is .MacOs) && !heard { a.say("macOS isn't sending shortcuts to Keymonk. Quit it and open it again.", true) }
+    a.apps = find_apps(home)
+    a.apps_read = true
+    add_used(mut a)
+    refresh_state(mut a)
+    if quiet { let _ = sh.set_dock_icon_visible(false) } else { desk.show_window = true }
+
+    let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
+    let ime: buf<u8> = std.buf.filled<u8>(1024, 0u8)
+    let rx = std.bytes.Bytes.with_capacity(8192)
+    let live_box = std.hot.box_new<Vec<Parked>>(Vec.with_capacity<Parked>(1u64))
+    let last_look: u64 = a.now
+    while !a.quit {
+        // Nothing to animate or wait for means Keymonk sleeps until macOS has something for it.
+        let moving = desk.shown && scene.wants_frame()
+        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.waiting.on { 40 } else if desk.hud || !a.toast.is_empty() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
+        let parked: Vec<Parked> = std.hot.box_take<Vec<Parked>>(live_box)
+        parked.clear()
+        parked.push(Parked { a: move a, scene: move scene, sh: move sh })
+        std.hot.box_put<Vec<Parked>>(live_box, move parked)
+        let n = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
+            ui.poll_live(host, wait, mut into, Live.frame(), live_box)
+        }
+        let back: Vec<Parked> = std.hot.box_take<Vec<Parked>>(live_box)
+        let got: Option<Parked> = try back.pop()
+        std.hot.box_put<Vec<Parked>>(live_box, move back)
+        match move got {
+            .Some(p) => { let Parked { a: a2, scene: s2, sh: h2 } = move p; a = move a2; scene = move s2; sh = move h2 }
+            .None => { stop(move desk); return 4 }
+        }
+        a.now = std.sys.Clock.now()
+        for k in 0..n { main_event(mut a, mut desk, ev.get(k), mut sh, mut scene, mut ime) }
+
+        if desk.sheet {
+            let m = {
+                let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
+                sheet.poll(if n > 0 || a.dirty { 0 } else { 60 }, mut into)
+            }
+            for k in 0..m { sheet_event(mut a, mut desk, ev.get(k), sheet, mut sheet_scene, mut ime) }
+        }
+        // Events left waiting in a hidden panel would keep every later wait from sleeping.
+        if n == 0 && wait > 0 { if !desk.sheet { drain(sheet, mut ev) }; drain(hud, mut ev) }
+
+        a.now = std.sys.Clock.now()
+        if a.now - last_look > 2_000_000_000u64 {
+            last_look = a.now
+            notice_edits(mut a, mut desk)
+            if desk.shown { refresh_state(mut a) }
+            if a.set.look == keymonk.store.Look.System { desk.look = true }
+        }
+        carry_out(mut a, mut desk)
+        if (move std.mem.take(mut desk.copy)) is .Some(text) { if sh.clipboard_write(text) { a.say("Copied.", false) } else { a.say("Couldn't reach the clipboard.", true) } }
+        for said in collect(mut desk.jobs, mut rx) { a.say(said, true) }
+        press_when_ready(mut a, mut desk)
+        watch_awake(mut a, desk)
+        if !a.toast.is_empty() && a.now > a.toast_until { a.toast = ""; a.dirty = true }
+
+        if desk.look { desk.look = false; set_look(mut a, mut sh, mut sheet, mut hud) }
+        if desk.blur { desk.blur = false; let _ = sh.set_ime_cursor(ui.ImeCursor.inactive()); scene.input_with(mut a, ui.Input.Focus { id: ui.Id.none() }, draw, on) }
+        // A click into a text field takes the keyboard back from the recorder.
+        if a.rec != Rec.Off && !scene.focused().is_none() { update(mut a, Msg.Record { rec: .Off }) }
+        recorder_waits(mut a)
+        if a.held && a.now > a.held_since + 2_000_000_000u64 { let_go_of_keys(mut a) }
+        if desk.show_window {
+            desk.show_window = false
+            let _ = sh.set_dock_icon_visible(true)
+            sh.set_visible(true)
+            desk.shown = true
+            a.dirty = true
+        }
+        if !desk.focus.is_empty() && desk.shown {
+            // The field has to be on screen before it can take the keyboard.
+            draw_main(mut a, mut sh, mut scene)
+            let id = field_id(a, desk.focus)
+            desk.focus = ""
+            scene.input_with(mut a, ui.Input.Focus { id }, draw, on)
+            a.dirty = true
+        }
+        if desk.shown && (a.dirty || moving || sh.has_pending_submit()) { draw_main(mut a, mut sh, mut scene) }
+
+        // The leader panel.
+        if desk.show_sheet { desk.show_sheet = false; open_sheet(mut a, a.sheet.search); desk.place_sheet = true }
+        if desk.hide_sheet { desk.hide_sheet = false; a.sheet.open = false; if desk.sheet { sheet.set_visible(false); desk.sheet = false } }
+        if a.sheet.open {
+            let want = sheet_height(a)
+            if desk.place_sheet {
+                // The way it was last put away is still queued, and would close it again.
+                drain(sheet, mut ev)
+                set_look(mut a, mut sh, mut sheet, mut hud)
+            }
+            if want != a.sheet_h || desk.place_sheet {
+                a.sheet_h = want
+                sheet.set_logical_size(SHEET_W.to_u32(), want.to_u32())
+                sheet_scene.input_with(mut a, ui.Input.Resize { width: SHEET_W, height: want }, draw_sheet, on)
+                // It grows downwards while you type, so only opening it moves it.
+                if desk.place_sheet { place(mut sheet, SHEET_W, want, 0.80) }
+            }
+            sheet_scene.invalidate()
+            let kind = sheet_scene.step_host_with(a, mut sheet, draw_sheet)
+            let _ = sheet.present(mut sheet_scene, kind, false)
+            if desk.place_sheet { desk.place_sheet = false; sheet.set_visible(true); desk.sheet = true }
+        }
+
+        // Messages float over other apps when Keymonk's window isn't in front.
+        let float = !a.toast.is_empty() && !(desk.shown && desk.focused)
+        if float {
+            hud_scene.invalidate()
+            let kind = hud_scene.step_host_with(a, mut hud, draw_hud)
+            if !desk.hud { place(mut hud, HUD_W, HUD_H, 0.20) }
+            let _ = hud.present(mut hud_scene, kind, false)
+            if !desk.hud { hud.set_visible(true); desk.hud = true }
+        } else if desk.hud { hud.set_visible(false); desk.hud = false }
+        a.dirty = false
+        if !sh.is_open() { break }
+    }
+    for h in desk.keys.handles { keymonk.mac.unregister(h) }
+    stop(move desk)
+    scene.close()
+    sheet_scene.close()
+    hud_scene.close()
+    sheet.close()
+    hud.close()
+    sh.close()
+    0
+}
+
+/// Commands keep running when Keymonk quits; the one keeping the Mac awake ends with it.
+priv fn stop(move desk: Desk) needs { std.sys.Process } {
+    let Desk { jobs, .. } = move desk
+    let_go(move jobs)
+}
+
+priv fn draw_main(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost } {
+    if a.dirty { scene.invalidate() }
+    let kind = scene.step_host_with(a, mut sh, draw)
+    if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, scene.wants_frame()) }
+}
+
+/// Where the text field called `name` sits in the frame.
+priv fn field_id(a: App, name: str) -> ui.Id { ui.key("root").child(if a.dark { "dark" } else { "light" }).child("main").child("head").child("$name-box").child(name) }
+
+priv fn backing(dark: bool) -> ui.GlassKnobs {
+    ui.GlassKnobs { glass_opacity: 0.0, frost_opacity: 1.0, tint_alpha: 0.0, corner_radius: 14.0, tint_rgb: 0u32, style: .Regular, appearance: if dark { ui.GlassAppearance.Dark } else { ui.GlassAppearance.Light } }
+}
+
+priv fn drain(w: ui.Window, mut ev: buf<ui.engine.HostEvent>) needs { ui.WindowHost } {
+    for _ in 0..4u64 {
+        let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev, 0u64, 64u64)
+        if w.poll(0, mut into) < 64 { return }
+    }
+}
+
+/// Centres a panel on the screen with the pointer. `up` is how far up its top edge sits, 0 to 1.
+priv fn place(mut w: ui.Window, wide: f32, tall: f32, up: f32) needs { ui.WindowHost } {
+    if w.display_at_pointer() is .Some(d) {
+        let r = d.visible_rect()
+        let x = r.x + (r.w - wide) / 2.0
+        let y = r.y + std.num.max(8.0, r.h * up - tall)
+        let _ = w.set_panel_origin(x.round(), y.round())
+    }
+}
+
+priv fn set_look(mut a: App, mut sh: ui.Window, mut sheet: ui.Window, mut hud: ui.Window) needs { ui.WindowHost, keymonk.mac.Objc } {
+    let dark = if a.set.look == keymonk.store.Look.System { keymonk.mac.is_dark() } else { a.set.look == keymonk.store.Look.Dark }
+    if dark == a.dark { return }
+    a.dark = dark
+    a.dirty = true
+    let look = if dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let _ = sh.set_theme(look)
+    let _ = sheet.set_theme(look)
+    let _ = sheet.set_glass(backing(dark))
+    let _ = hud.set_theme(look)
+}
+
+priv fn refresh_state(mut a: App) needs { keymonk.mac.Objc, keymonk.mac.Press } {
+    let l = keymonk.mac.login()
+    let p = keymonk.mac.may_press()
+    if l != a.login || p != a.may_press { a.dirty = true }
+    a.login = l
+    a.may_press = p
+}
+
+// ---- events ----
+
+priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { ui.WindowHost, keymonk.mac.Objc, keymonk.mac.Press } {
+    let k = e.kind
+    if k == ui.engine.EV_QUIT {
+        // The red button only closes the window; Quit, in either menu, ends Keymonk.
+        if (e.mods & 1u32) != 0u32 { a.quit = true; return }
+        update(mut a, Msg.Record { rec: .Off })
+        let_go_of_keys(mut a)
+        sh.set_visible(false)
+        let _ = sh.set_dock_icon_visible(false)
+        desk.shown = false
+        desk.focused = false
+        return
+    }
+    if k == 19u32 { desk.show_window = true; return }
+    if k == keymonk.mac.EV_KEY_FIRED { if e.a > 0i32 { fired(mut a, e.a.to_u32()) }; return }
+    if k == keymonk.mac.EV_LOOK_CHANGED { desk.look = true; return }
+    if k == keymonk.mac.EV_MENU_PICK {
+        match e.a.to_i64() {
+            keymonk.mac.TAG_OPEN => desk.show_window = true,
+            keymonk.mac.TAG_SHEET => { a.sheet.search = true; desk.show_sheet = true }
+            keymonk.mac.TAG_PAUSE => update(mut a, Msg.Pause),
+            keymonk.mac.TAG_QUIT => a.quit = true,
+            _ => {}
+        }
+        a.dirty = true
+        return
+    }
+    if k == ui.engine.EV_RESIZE {
+        a.w = e.a.to_f32() / 16.0
+        a.h = e.b.to_f32() / 16.0
+        scene.input_with(mut a, ui.Input.Resize { width: a.w, height: a.h }, draw, on)
+        a.dirty = true
+        return
+    }
+    if k == ui.engine.EV_FOCUS { desk.focused = true; refresh_state(mut a); a.dirty = true }
+    if k == ui.engine.EV_BLUR { desk.focused = false; a.dirty = true }
+    if recorder_event(mut a, k, e.mods, e.a, e.b) {
+        // The text itself is taken too, or it would turn up in the next field.
+        if k == ui.engine.EV_COMMIT { let _ = committed(sh, mut ime) }
+        return
+    }
+    let _ = sh.route_event_with(e, mut scene, mut a, draw, on)
+    if k != ui.engine.EV_TICK && k != ui.engine.EV_MOVE { a.dirty = true }
+    if k == ui.engine.EV_MOVE && desk.shown { a.dirty = true }
+}
+
+/// Text an input method finished composing.
+priv fn committed(sh: ui.Window, mut ime: buf<u8>) -> str needs { ui.WindowHost } {
+    let into: [u8] = std.buf.slice_u8_mut(mut ime, 0u64, 1024u64)
+    let n = sh.ime_commit(mut into)
+    std.text.from_utf8_lossy(into[0..std.num.min(n, 1024u64)])
+}
+
+priv fn sheet_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, sheet: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { ui.WindowHost } {
+    let k = e.kind
+    if !a.sheet.open { return }
+    // Clicking anywhere else puts the panel away.
+    if k == ui.engine.EV_BLUR || k == ui.engine.EV_QUIT { desk.hide_sheet = true; return }
+    if k == ui.engine.EV_KEY {
+        // The leader held down repeats; only a fresh press counts.
+        if (e.mods & 0xFFFFFFF0u32) != 0u32 && !a.sheet.search { return }
+        sheet_key(mut a, e.a, (e.mods & 15u32).to_u8())
+        return
+    }
+    if k == ui.engine.EV_TEXT { if e.b > 0i32 { sheet_char(mut a, e.b.to_u32()) }; return }
+    if k == ui.engine.EV_COMMIT { for ch in committed(sheet, mut ime).chars() { sheet_char(mut a, ch) }; return }
+    let _ = sheet.route_event_with(e, mut scene, mut a, draw_sheet, on)
+    a.dirty = true
+}
+
+// ---- what the pages asked for ----
+
+priv fn carry_out(mut a: App, mut desk: Desk) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env, ui.desktop.Host, keymonk.mac.Carbon, keymonk.mac.Objc, keymonk.mac.Press } {
+    let rounds: u64 = 0
+    while !a.todo.is_empty() && rounds < 8 {
+        rounds += 1
+        let list = move std.mem.take(mut a.todo)
+        for d in move list {
+            a.dirty = true
+            match move d {
+                .Save => save_file(mut a, mut desk),
+                .SaveAllowed => if !keymonk.store.write_allowed(desk.paths.approved, a.allowed) { a.say("Couldn't remember that you allowed this. You'll be asked again next time.", true) },
+                .Register => register(mut a, mut desk),
+                .Import => import_file(mut a),
+                .Export => export_file(mut a),
+                .ShowFile => {
+                    if !(std.sys.Fs.exists(a.path) ?? false) { save_file(mut a, mut desk) }
+                    open_with(mut a, mut desk, ["-R", a.path.clone()], "Show the shortcuts file")
+                }
+                .Pane { pane } => {
+                    let url = match pane {
+                        .Automation => "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+                        .KeyPresses => "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+                        .Keyboard => "x-apple.systempreferences:com.apple.preference.keyboard?Shortcuts",
+                        .Login => "x-apple.systempreferences:com.apple.LoginItems-Settings.extension",
+                    }
+                    open_with(mut a, mut desk, [url], "Open System Settings")
+                }
+                .Login { on } => {
+                    if a.login == keymonk.mac.Login.Unavailable { a.say("Move Keymonk to your Applications folder and open it from there first.", true) }
+                    else if !keymonk.mac.set_login(on) { a.say("macOS didn't change this. Look under Login Items in System Settings.", true) }
+                    refresh_state(mut a)
+                }
+                .AskPress => { keymonk.mac.ask_to_press(); refresh_state(mut a) }
+                .Icon => keymonk.mac.show_icon(desk.bar, a.set.menu_bar),
+                .Look => desk.look = true,
+                .Run { action, name } => perform(mut a, mut desk, action, name),
+                .ShowSheet => { a.sheet = Sheet {}; desk.show_sheet = true }
+                .HideSheet => { a.sheet.open = false; desk.hide_sheet = true }
+                .ChooseValue => if choose(false, a) is .Some(p) { a.draft.action.value = short_path(p, a.home) },
+                .ChooseFolder => if choose(true, a) is .Some(p) { a.draft.action.folder = short_path(p, a.home) },
+                .ReadApps => { if !a.apps_read { a.apps = find_apps(a.home); a.apps_read = true; add_used(mut a) } }
+                .ReadProfiles => a.profiles = keymonk.browsers.read(a.draft.action.app_id, a.home),
+                .Blur => desk.blur = true,
+                .Focus { id } => desk.focus = id,
+                .Quit => a.quit = true,
+            }
+        }
+    }
+}
+
+priv fn choose(folder: bool, a: App) -> Option<str> needs { ui.desktop.Host } {
+    let _ = a
+    let picked = try ui.desktop.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Choose"), can_choose_files: !folder, can_choose_directories: true })
+    match move picked { .Ok(.Some(list)) => if list.is_empty() { .None } else { .Some(list[0].clone()) }, _ => .None }
+}
+
+priv fn open_with(mut a: App, mut desk: Desk, args: Vec<str>, label: str) needs { std.sys.Process, std.sys.Clock } {
+    let why = start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/open", args: args.clone(), folder: "", label: label.clone(), controls: "" }, false)
+    if !why.is_empty() { a.say(why, true) }
+}
+
+/// Does what a shortcut says.
+priv fn perform(mut a: App, mut desk: Desk, act: keymonk.actions.Action, name: str) needs { std.sys.Process, std.sys.Clock, std.sys.Env, keymonk.mac.Objc, keymonk.mac.Press } {
+    let step = act.plan(a.home, std.sys.Env.var("SHELL") ?? "")
+    let why = match step {
+        .Fail { why } => "$name: $why",
+        .ToggleApp { id, name: app } => {
+            if keymonk.mac.front_app() == id { let _ = keymonk.mac.each_running(id, false); return }
+            start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/open", args: ["-b", id.clone()], folder: "", label: "Open $app", controls: "" }, false)
+        }
+        .QuitApp { id, name: app } => if keymonk.mac.each_running(id, true) { "" } else { "$app isn't running." },
+        .Run { .. } => start(mut desk.jobs, step, act.kind == keymonk.actions.Kind.RunCommand),
+        .CopyText { text } => { desk.copy = .Some(text.clone()); "" }
+        .Awake => toggle_awake(mut a, mut desk),
+        .Press { id, name: app, keys } => {
+            if !keymonk.mac.may_press() { a.page = .Permissions; a.pick = .Nothing; desk.show_window = true; "$name needs permission to press keys." }
+            else {
+                desk.waiting = Waiting { on: true, id: id.clone(), name: app.clone(), keys: keys.clone(), since: a.now }
+                if keymonk.mac.front_app() == id { "" } else { start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/open", args: ["-b", id.clone()], folder: "", label: "Open $app", controls: "" }, false) }
+            }
+        }
+    }
+    if !why.is_empty() { a.say(why, true) }
+}
+
+const AWAKE: str = "Keep the Mac awake"
+
+/// `caffeinate` holds the Mac awake until it is stopped, or until Keymonk quits.
+priv fn toggle_awake(mut a: App, mut desk: Desk) -> str needs { std.sys.Process, std.sys.Clock } {
+    for i in 0..desk.jobs.len() {
+        if desk.jobs[i].label == AWAKE && !desk.jobs[i].ended {
+            desk.jobs[i].ended = true
+            let _ = try std.sys.Process.kill(desk.jobs[i].child.pid().to_u64(), 15i32)
+            a.awake = false
+            a.say("Your Mac can sleep again.", false)
+            return ""
+        }
+    }
+    let why = start(mut desk.jobs, keymonk.actions.Step.Run { program: "/usr/bin/caffeinate", args: ["-di", "-w", "${std.sys.Process.pid()}"], folder: "", label: AWAKE, controls: "" }, false)
+    if why.is_empty() { a.awake = true; a.say("Your Mac will stay awake. Press it again to stop.", false) }
+    why
+}
+
+priv fn watch_awake(mut a: App, desk: Desk) {
+    if !a.awake { return }
+    for j in desk.jobs { if j.label == AWAKE && !j.ended { return } }
+    a.awake = false
+}
+
+/// Presses the keys once the app has been in front for a moment.
+priv fn press_when_ready(mut a: App, mut desk: Desk) needs { keymonk.mac.Objc, keymonk.mac.Press } {
+    if !desk.waiting.on { return }
+    if a.now - desk.waiting.since > 6_000_000_000u64 { desk.waiting.on = false; a.say("${desk.waiting.name} didn't open in time, so no keys were pressed.", true); return }
+    // Checked again right before pressing, so the keys can't land in another app.
+    if keymonk.mac.front_app() != desk.waiting.id { desk.waiting.front_at = 0; return }
+    if desk.waiting.front_at == 0 { desk.waiting.front_at = a.now; return }
+    if a.now - desk.waiting.front_at < 120_000_000u64 { return }
+    desk.waiting.on = false
+    if keymonk.keys.parse(desk.waiting.keys) is .Some(c) { keymonk.mac.press(c) }
+}
+
+/// Hands macOS the shortcuts that should work right now, and takes back all others.
+priv fn register(mut a: App, mut desk: Desk) needs { keymonk.mac.Carbon, keymonk.mac.Objc } {
+    for h in desk.keys.handles { keymonk.mac.unregister(h) }
+    desk.keys.handles.clear()
+    a.refused.clear()
+    keymonk.mac.show_paused(desk.bar, a.paused)
+    // Command Q, H, M and W belong to the menu, which would act on them before the recorder sees them.
+    let quiet = a.rec != Rec.Off || a.held
+    if quiet && desk.menu.is_empty() { desk.menu = keymonk.mac.silence_menu() }
+    if !quiet && !desk.menu.is_empty() { keymonk.mac.restore_menu(desk.menu); desk.menu.clear() }
+    let twice: Vec<u32> = []
+    let list = wanted(a, mut twice)
+    a.refused.append_move(move twice)
+    for (id, c) in list {
+        let (status, handle) = keymonk.mac.register(c, id)
+        if status == 0i32 { desk.keys.handles.push(handle) } else { a.refused.push(id) }
+    }
+}
+
+// ---- the shortcuts file ----
+
+priv fn stamp(path: str) -> i64 needs { std.sys.Fs } { match try std.sys.Fs.stat(path) { .Ok(s) => s.modified.ns ^ s.len.to_i64(), .Err(_) => 0i64 } }
+
+priv fn read_file(mut a: App, mut desk: Desk) needs { std.sys.Fs } {
+    desk.seen = stamp(a.path)
+    let text: Option<str> = try std.sys.Fs.read_text(a.path)
+    match text {
+        .Some(t) => take_text(mut a, t),
+        .None => a.broken = "The file couldn't be opened as text.",
+    }
+}
+
+/// Picks up edits made in another editor.
+priv fn notice_edits(mut a: App, mut desk: Desk) needs { std.sys.Fs, keymonk.mac.Objc } {
+    let s = stamp(a.path)
+    if s == desk.seen || s == 0i64 { return }
+    read_file(mut a, mut desk)
+    add_used(mut a)
+    a.todo.push(Do.Register)
+    a.todo.push(Do.Icon)
+    a.todo.push(Do.Look)
+    a.dirty = true
+    let n = a.review_count()
+    if !a.broken.is_empty() { a.say("The shortcuts file can't be read right now. Your last working shortcuts stay on.", true) }
+    else if n > 0 { a.say(if n == 1 { "One shortcut from the file needs your review." } else { "$n shortcuts from the file need your review." }, false) }
+}
+
+priv fn save_file(mut a: App, mut desk: Desk) needs { std.sys.Fs } {
+    if !a.broken.is_empty() { a.say("Not saved. Fix the shortcuts file first, so nothing in it is lost.", true); return }
+    // Someone may have changed the file a moment ago; their version comes first.
+    let now = stamp(a.path)
+    if now != desk.seen && now != 0i64 { a.say("The shortcuts file changed at the same moment, so Keymonk loaded it again. Please make your change once more.", true); read_file(mut a, mut desk); a.todo.push(Do.Register); return }
+    // A link into a dotfiles folder stays a link.
+    let target = std.sys.Fs.resolve(a.path) ?? a.path.clone()
+    if (try std.sys.Fs.make_dir_all(std.path.parent(target) ?? ".")).is_err() { a.say("Couldn't make the folder for the shortcuts file.", true); return }
+    if !a.problems.is_empty() {
+        // Lines Keymonk couldn't use would be lost, so the old file is kept beside the new one.
+        if (try std.sys.Fs.copy_file(target, "$target.bak")).is_ok() { a.say("Your old file is kept beside it as shortcuts.toml.bak.", false) }
+        a.problems.clear()
+    }
+    let text = keymonk.store.write(a.set, a.items)
+    if (try std.sys.Fs.write_atomic(target, std.bytes.of_str(text))).is_err() { a.say("Couldn't save the shortcuts file. Check that there's room on the disk.", true); return }
+    desk.seen = stamp(a.path)
+}
+
+priv fn import_file(mut a: App) needs { std.sys.Fs, ui.desktop.Host, keymonk.mac.Objc } {
+    let picked = try ui.desktop.open_files(ui.desktop.OpenFileOptions { prompt: .Some("Import"), allowed_extensions: ["toml"] })
+    let .Ok(.Some(list)) = picked else { return }
+    if list.is_empty() { return }
+    let read: Option<str> = try std.sys.Fs.read_text(list[0])
+    let text = match read { .Some(t) => t, .None => { a.say("Couldn't read that file.", true); return } }
+    import_text(mut a, text)
+    add_used(mut a)
+}
+
+priv fn export_file(mut a: App) needs { std.sys.Fs, ui.desktop.Host } {
+    let picked = try ui.desktop.save_file(ui.desktop.SaveFileOptions { prompt: .Some("Export"), default_name: .Some("keymonk-shortcuts.toml"), allowed_extensions: ["toml"] })
+    let .Ok(.Some(to)) = picked else { return }
+    if (try std.sys.Fs.write_atomic(to, std.bytes.of_str(keymonk.store.write(a.set, a.items)))).is_ok() { a.say("Exported ${if a.items.len() == 1 { "1 shortcut" } else { "${a.items.len()} shortcuts" }}.", false) } else { a.say("Couldn't save there.", true) }
+}

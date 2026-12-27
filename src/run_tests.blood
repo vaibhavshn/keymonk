@@ -1,0 +1,58 @@
+namespace keymonk
+
+priv fn finish(mut jobs: Vec<Job>) -> Vec<str> needs { std.sys.Process, std.sys.Clock } {
+    let rx = std.bytes.Bytes.new()
+    let out: Vec<str> = []
+    for _ in 0..200u64 {
+        for s in collect(mut jobs, mut rx) { out.push(s.clone()) }
+        if jobs.is_empty() { break }
+        std.sys.Clock.sleep(std.time.millis(20i64))
+    }
+    out
+}
+
+priv fn sh(cmd: str, folder: str) -> keymonk.actions.Step { keymonk.actions.Step.Run { program: "/bin/sh", args: ["-c", cmd.clone()], folder: folder.clone(), label: cmd.clone(), controls: "" } }
+
+test "a command runs in its folder, and says so when it fails" {
+    provide { std.sys.Host } {
+        let jobs: Vec<Job> = []
+        assert start(mut jobs, sh("true", ""), true).is_empty()
+        assert finish(mut jobs).is_empty()
+        assert start(mut jobs, sh("test \"$(pwd)\" = /usr || exit 1", "/usr"), true).is_empty()
+        assert finish(mut jobs).is_empty()
+        assert start(mut jobs, sh("echo first >&2; echo no such target >&2; exit 3", ""), true).is_empty()
+        let said = finish(mut jobs)
+        assert said.len() == 1 && said[0].contains("no such target") && !said[0].contains("first\n")
+        // A lot of error output neither blocks the command nor piles up.
+        assert start(mut jobs, sh("yes error | head -c 400000 >&2; echo the end >&2; exit 1", ""), true).is_empty()
+        let long = finish(mut jobs)
+        assert long.len() == 1 && long[0].contains("the end")
+        let_go(move jobs)
+    }
+}
+
+test "a missing program or folder is reported, not ignored" {
+    provide { std.sys.Host } {
+        let jobs: Vec<Job> = []
+        let a = start(mut jobs, keymonk.actions.Step.Run { program: "/no/such/thing", args: [], folder: "", label: "x", controls: "" }, false)
+        assert !a.is_empty() || !finish(mut jobs).is_empty()
+        let b = start(mut jobs, sh("true", "/no/such/folder"), true)
+        assert !b.is_empty() || !finish(mut jobs).is_empty()
+        assert finish(mut jobs).is_empty()
+        let_go(move jobs)
+    }
+}
+
+test "a program Keymonk ended itself is no failure, and long ones let it sleep" {
+    provide { std.sys.Host } {
+        let jobs: Vec<Job> = []
+        assert nap(jobs, 0) == 1000
+        assert start(mut jobs, sh("sleep 30", ""), false).is_empty()
+        let now = std.sys.Clock.now()
+        assert nap(jobs, now) == 40 && nap(jobs, now + 5_000_000_000u64) == 500
+        jobs[0].ended = true
+        let _ = try std.sys.Process.kill(jobs[0].child.pid().to_u64(), 15i32)
+        assert finish(mut jobs).is_empty()
+        let_go(move jobs)
+    }
+}

@@ -1,0 +1,103 @@
+namespace keymonk.actions
+
+test "every action has an id, words and an icon" {
+    for k in all() {
+        assert from_id(k.id()) == .Some(k)
+        assert !k.title().is_empty() && !k.about().is_empty() && !k.icon().is_empty()
+        assert !(Action { kind: k }).default_name().is_empty()
+    }
+    assert from_id("format-disk").is_none()
+}
+
+test "opening an app toggles it, and needs no permission" {
+    let a = Action { kind: .OpenApp, app: "Safari", app_id: "com.apple.Safari" }
+    assert a.plan("/Users/v", "/bin/zsh") == Step.ToggleApp { id: "com.apple.Safari", name: "Safari" }
+    assert a.needs() == Needs.Nothing && !a.risky()
+}
+
+test "new tab uses the app's own command where it has one" {
+    let a = Action { kind: .NewTab, app: "Chrome", app_id: "com.google.Chrome" }
+    let ok = false
+    if a.plan("/Users/v", "") is .Run { program, args, controls, .. } {
+        ok = program == "/usr/bin/osascript" && args[1].contains("tell front window to make new tab") && controls == "Chrome"
+    }
+    assert ok
+    // Terminal has no new-tab command, so it gets a window.
+    let t = Action { kind: .NewTab, app: "Terminal", app_id: "com.apple.Terminal" }
+    let win = false
+    if t.plan("/Users/v", "") is .Run { args, .. } { win = args[1].contains("do script") }
+    assert win && t.default_name() == "New window in Terminal"
+    // Anything else falls back to pressing Command T, which needs the strong permission.
+    let z = Action { kind: .NewTab, app: "Zed", app_id: "dev.zed.Zed" }
+    assert z.plan("/Users/v", "") == Step.Press { id: "dev.zed.Zed", name: "Zed", keys: "cmd+t" }
+    assert z.needs() == Needs.KeyPresses
+}
+
+test "an odd app id never ends up inside a script" {
+    let evil = "x\" to do shell script \"rm -rf ~"
+    for k in [Kind.NewTab, Kind.NewWindow] {
+        let a = Action { kind: k, app: evil.clone(), app_id: evil.clone() }
+        assert a.plan("/Users/v", "") is .Press { .. }
+    }
+}
+
+test "commands go to the login shell as one argument, in the chosen folder" {
+    let a = Action { kind: .RunCommand, value: "make deploy && echo \"done\"", folder: "~/code/app" }
+    assert a.plan("/Users/v", "/bin/zsh") == Step.Run { program: "/bin/zsh", args: ["-lc", "make deploy && echo \"done\""], folder: "/Users/v/code/app", label: "make deploy && echo \"done\"", controls: "" }
+    let b = Action { kind: .RunCommand, value: "ls" }
+    let home = false
+    if b.plan("/Users/v", "fish") is .Run { program, folder, .. } { home = program == "/bin/zsh" && folder == "/Users/v" }
+    assert home
+}
+
+test "links get a scheme, and odd ones need approval" {
+    assert full_url("github.com/me") == "https://github.com/me"
+    assert full_url("localhost:3000") == "http://localhost:3000"
+    assert full_url("example.com:8443/x") == "https://example.com:8443/x"
+    assert full_url("mailto:a@b.c") == "mailto:a@b.c"
+    assert full_url("") == ""
+    assert !(Action { kind: .OpenUrl, value: "github.com" }).risky()
+    assert (Action { kind: .OpenUrl, value: "file:///tmp/x" }).risky()
+    assert (Action { kind: .OpenUrl, value: "ssh://host" }).risky()
+}
+
+test "a path can't be mistaken for an option" {
+    assert !(Action { kind: .OpenPath, value: "-a Calculator" }).problem().is_empty()
+    let a = Action { kind: .OpenPath, value: "~/code", app: "Zed", app_id: "dev.zed.Zed" }
+    assert a.plan("/Users/v", "") == Step.Run { program: "/usr/bin/open", args: ["-b", "dev.zed.Zed", "/Users/v/code"], folder: "", label: "Open /Users/v/code", controls: "" }
+}
+
+test "unfinished actions fail with words instead of running" {
+    for k in all() {
+        let a = Action { kind: k }
+        if a.problem().is_empty() { continue }
+        assert a.plan("/Users/v", "") is .Fail { .. }
+    }
+}
+
+test "the fingerprint changes with every part of the action" {
+    let a = Action { kind: .RunCommand, value: "ls", folder: "/tmp" }
+    assert a.fingerprint().len() == 64
+    assert a.fingerprint() == (Action { kind: .RunCommand, value: "ls", folder: "/tmp" }).fingerprint()
+    assert a.fingerprint() != (Action { kind: .RunCommand, value: "ls /", folder: "/tmp" }).fingerprint()
+    assert a.fingerprint() != (Action { kind: .RunCommand, value: "ls", folder: "/tm" }).fingerprint()
+    assert a.fingerprint() != (Action { kind: .CopyText, value: "ls", folder: "/tmp" }).fingerprint()
+    assert (Action { kind: .RunCommand, value: "ab", folder: "c" }).fingerprint() != (Action { kind: .RunCommand, value: "a", folder: "bc" }).fingerprint()
+}
+
+test "browser profiles open without asking for any permission" {
+    let w = Action { kind: .NewWindow, app: "Google Chrome", app_id: "com.google.Chrome", profile: "Profile 1", profile_name: "Work" }
+    assert w.needs() == Needs.Nothing && w.default_name() == "New Work window in Google Chrome"
+    assert w.plan("/Users/v", "") == Step.Run { program: "/usr/bin/open", args: ["-n", "-b", "com.google.Chrome", "--args", "--profile-directory=Profile 1", "--new-window"], folder: "", label: "New Work window in Google Chrome", controls: "" }
+    let l = Action { kind: .OpenUrl, app: "Brave", app_id: "com.brave.Browser", profile: "Default", value: "github.com" }
+    let ok = false
+    if l.plan("/Users/v", "") is .Run { args, .. } { ok = args.len() == 6 && args[4] == "--profile-directory=Default" && args[5] == "https://github.com" }
+    assert ok
+    // A profile given to any other app is ignored, so no app receives odd arguments.
+    let z = Action { kind: .OpenUrl, app: "Zed", app_id: "dev.zed.Zed", profile: "--evil", value: "https://a.b" }
+    assert z.plan("/Users/v", "") == Step.Run { program: "/usr/bin/open", args: ["-b", "dev.zed.Zed", "https://a.b"], folder: "", label: "Open https://a.b", controls: "" }
+    let bad = Action { kind: .NewWindow, app: "Chrome", app_id: "com.google.Chrome", profile: "-x" }
+    assert bad.plan("/Users/v", "") is .Fail { .. }
+    let f = Action { kind: .NewTab, app: "Firefox", app_id: "org.mozilla.firefox" }
+    assert f.needs() == Needs.Nothing
+}

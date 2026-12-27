@@ -1,0 +1,28 @@
+namespace keymonk.browsers
+
+test "Chrome's profile names come from Local State" {
+    let t = "{\"browser\":{\"x\":[1,2]},\"profile\":{\"info_cache\":{\"Profile 1\":{\"name\":\"Work\",\"avatar\":3},\"Default\":{\"name\":\"Asha\",\"user_name\":\"a@b.c\"},\"Profile 2\":{\"name\":\"  \"},\"../evil\":{\"name\":\"bad\"}},\"last_used\":\"Default\"}}"
+    let p = chromium_list(t)
+    assert p.len() == 3
+    assert p[0].name == "Asha" && p[0].key == "Default"
+    assert p[1].name == "Profile 2" && p[2].name == "Work" && p[2].key == "Profile 1"
+}
+
+test "missing, empty or damaged lists give no profiles" {
+    for t in ["", "{}", "{\"profile\":{}}", "{\"profile\":{\"info_cache\":", "[1,2]", "{\"profile\":3}"] { assert chromium_list(t).is_empty() }
+    assert firefox_list("").is_empty()
+}
+
+test "Firefox's profile names come from profiles.ini" {
+    let t = "[Install308046B0AF4A39CB]\nDefault=Profiles/x.default-release\nName=nope\n\n[Profile1]\nName=default\nIsRelative=1\n\n[Profile0]\r\nName=Work stuff\r\nPath=Profiles/y\n[Profile2]\nName=-headless\n[General]\nName=no\n"
+    let p = firefox_list(t)
+    assert p.len() == 2 && p[0].name == "default" && p[1].name == "Work stuff"
+}
+
+test "a profile opens in the browser that's already running" {
+    assert open_args("com.google.Chrome", "Profile 1", "") == ["-n", "-b", "com.google.Chrome", "--args", "--profile-directory=Profile 1", "--new-window"]
+    assert open_args("com.google.Chrome", "Profile 1", "https://a.b") == ["-n", "-b", "com.google.Chrome", "--args", "--profile-directory=Profile 1", "https://a.b"]
+    assert open_args("com.brave.Browser", "", "") == ["-n", "-b", "com.brave.Browser", "--args", "--new-window"]
+    assert open_args("org.mozilla.firefox", "Work", "https://a.b") == ["-n", "-b", "org.mozilla.firefox", "--args", "-P", "Work", "--new-tab", "https://a.b"]
+    assert !key_ok("-P") && !key_ok("a/b") && !key_ok("") && !key_ok("a\nb") && key_ok("Profile 12")
+}

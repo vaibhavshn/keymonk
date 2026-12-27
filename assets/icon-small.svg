@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DFE9FA"/><stop offset="1" stop-color="#AFC8F0"/></linearGradient></defs>
+<rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+<ellipse cx="512" cy="792" rx="270" ry="26" fill="#0B1E40" opacity="0.16"/>
+<g transform="translate(512 806) scale(1.07) translate(-512 -800)"><g transform="translate(512 800) rotate(0)">
+<linearGradient id="c1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3C4554"/><stop offset="1" stop-color="#262D39"/></linearGradient>
+<path d="M-177.92 0.00Q-250.00 0.00 -236.64 -70.83L-226.51 -124.50Q-210.00 -212.00 -120.96 -212.00L120.96 -212.00Q210.00 -212.00 226.51 -124.50L236.64 -70.83Q250.00 0.00 177.92 0.00Z" fill="url(#c1)"/><path d="M-147.02 -135.68Q-189.00 -135.68 -177.40 -176.02L-181.07 -163.26Q-170.10 -201.40 -130.41 -201.40L130.41 -201.40Q170.10 -201.40 181.07 -163.26L177.40 -176.02Q189.00 -135.68 147.02 -135.68Z" fill="#55617A"/></g><g transform="translate(528 592) rotate(-4)">
+<linearGradient id="c2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FBFCFE"/><stop offset="1" stop-color="#D3DBE8"/></linearGradient>
+<path d="M-131.44 0.00Q-194.00 0.00 -183.59 -61.69L-175.82 -107.80Q-162.96 -184.00 -85.68 -184.00L85.68 -184.00Q162.96 -184.00 175.82 -107.80L183.59 -61.69Q194.00 0.00 131.44 0.00Z" fill="url(#c2)"/><path d="M-110.23 -117.76Q-146.66 -117.76 -137.59 -153.04L-140.58 -141.44Q-132.00 -174.80 -97.55 -174.80L97.55 -174.80Q132.00 -174.80 140.58 -141.44L137.59 -153.04Q146.66 -117.76 110.23 -117.76Z" fill="#FFFFFF"/></g><g transform="translate(498 404) rotate(6)">
+<linearGradient id="c3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3470D6"/><stop offset="1" stop-color="#1E52A8"/></linearGradient>
+<path d="M-82.96 0.00Q-136.00 0.00 -128.67 -52.53L-123.29 -91.11Q-114.24 -156.00 -48.72 -156.00L48.72 -156.00Q114.24 -156.00 123.29 -91.11L128.67 -52.53Q136.00 0.00 82.96 0.00Z" fill="url(#c3)"/><path d="M-71.93 -99.84Q-102.82 -99.84 -96.39 -130.05L-98.61 -119.64Q-92.53 -148.20 -63.33 -148.20L63.33 -148.20Q92.53 -148.20 98.61 -119.64L96.39 -130.05Q102.82 -99.84 71.93 -99.84Z" fill="#5B94EE"/></g></g>
+</svg>

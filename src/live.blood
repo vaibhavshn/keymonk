@@ -1,0 +1,38 @@
+/// Drawing while macOS resizes the window. AppKit runs its own loop during a drag, so Blood
+/// calls back here for each new size and Keymonk draws a whole frame.
+namespace keymonk
+
+/// What a frame needs, parked here while the window is polled.
+pub struct Parked { pub a: App, pub scene: ui.Scene<Msg>, pub sh: ui.Window }
+
+pub extern service Live {
+    @c_symbol("keymonk_live_cb")
+    fn frame() -> std.ffi.CFn<ui.LiveEventCAbi>
+}
+
+@c_fn("keymonk_live_cb")
+pub fn keymonk_live_cb(host: u64, ev: ui.engine.HostEvent, box_id: u64) -> u64 needs { ui.WindowHost } {
+    if box_id == 0u64 || host == 0u64 { return 0u64 }
+    if ev.kind != ui.engine.EV_RESIZE && ev.kind != ui.engine.EV_TICK { return 0u64 }
+    let parked: Vec<Parked> = std.hot.box_take<Vec<Parked>>(box_id)
+    let drew: u64 = 0u64
+    if parked.len() == 1 && parked[0].sh.host_handle() == host { drew = live_frame(mut parked[0], ev) }
+    std.hot.box_put<Vec<Parked>>(box_id, move parked)
+    drew
+}
+
+priv fn live_frame(mut p: Parked, ev: ui.engine.HostEvent) -> u64 needs { ui.WindowHost } {
+    if ev.kind == ui.engine.EV_RESIZE {
+        let w = ev.a.to_f32() / 16.0
+        let h = ev.b.to_f32() / 16.0
+        if !(w > 0.0) || !(h > 0.0) { return 0u64 }
+        p.a.w = w
+        p.a.h = h
+        p.scene.input_with(mut p.a, ui.Input.Resize { width: w, height: h }, draw, on)
+    }
+    p.scene.invalidate()
+    let kind = p.scene.step_host_with(p.a, mut p.sh, draw)
+    let _ = p.sh.present(mut p.scene, kind, false)
+    p.a.dirty = true
+    1u64
+}

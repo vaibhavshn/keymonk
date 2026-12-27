@@ -1,0 +1,313 @@
+/// The controls every page is built from: one of each, so sizes and spacing always agree.
+namespace keymonk
+
+/// The Mac's own sizes: 13 for what you read, 11 for what sits beside it.
+pub const FONT: f32 = 13.0
+pub const BUTTON_H: f32 = 24.0
+
+priv fn c(rgb: u32) -> ui.Color { ui.Color.from_rgb(rgb, 1.0) }
+priv fn ca(rgb: u32, alpha: f32) -> ui.Color { ui.Color.from_rgb(rgb, alpha) }
+/// The text colour laid thinly over whatever is behind, for hovers and quiet fills. Blending
+/// happens in linear light, where the same amount looks far stronger on a dark background.
+priv fn ov(t: Theme, amount: f32) -> ui.Color { ca(t.text, if t.dark { amount * 0.30 } else { amount * 1.5 }) }
+
+/// Marks the leader key everywhere it appears.
+const LEADER_ICON: str = "circle-dot"
+
+priv fn mix(a: u32, b: u32, t: f32) -> ui.Color { ui.Color.mix_srgb(c(a), c(b), t) }
+priv fn font(size: f32, face: u8) -> ui.Font { ui.Font.sized(size, face) }
+priv fn px(n: f32) -> ui.Sizing { .Fixed { pt: std.num.max(0.0, n) } }
+
+/// Text on one line with its own colour; it never takes its parent's.
+priv fn tx(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, size: f32, face: u8) {
+    let st = v.style(ui.Style { color: .Some(ink), font: font(size, face) })
+    v.text(key, text, st)
+}
+
+/// The start of `text` that fits in `max` points, ending in an ellipsis when cut.
+priv fn fit(mut v: ui.View<Msg>, text: str, f: ui.Font, max: f32) -> str {
+    let one = text.replace("\n", " ").replace("\t", " ")
+    // Far more than any row shows, and it keeps measuring quick for a pasted novel.
+    if one.len() > 400 { one = std.text.from_utf8_lossy(std.bytes.of_str(one)[0..cut_at(one, 400)]) }
+    if one.is_empty() || v.measure_text(one, f) <= max { return one }
+    let lo: u64 = 0
+    let hi: u64 = one.len()
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        let end = cut_at(one, mid)
+        if v.measure_text("${one[0..end]}\u{2026}", f) <= max { lo = mid } else { hi = mid }
+    }
+    let end = cut_at(one, lo)
+    if end == 0 { return "" }
+    "${one[0..end].trim()}\u{2026}"
+}
+
+/// The largest cut at or before `at` that doesn't split a character.
+priv fn cut_at(s: str, at: u64) -> u64 {
+    let n = std.num.min(at, s.len())
+    while n > 0 && n < s.len() && (s.byte(n) & 0xC0u8) == 0x80u8 { n -= 1 }
+    n
+}
+
+/// One line that shortens itself to `max` points.
+priv fn txf(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, size: f32, face: u8, max: f32) {
+    let s = fit(mut v, text, font(size, face), max)
+    tx(mut v, key, s, ink, size, face)
+}
+
+/// Words broken into lines no wider than `max`; a word longer than a line is split.
+priv fn wrap(mut v: ui.View<Msg>, text: str, f: ui.Font, max: f32, most: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if max < 8.0 { return out }
+    for part in text.split("\n") {
+        let line = ""
+        for w in part.split(" ") {
+            let next = if line.is_empty() { w.clone() } else { "$line $w" }
+            if v.measure_text(next, f) <= max { line = next; continue }
+            if !line.is_empty() { out.push(line.clone()); line = "" }
+            let rest = w.clone()
+            while v.measure_text(rest, f) > max && rest.len() > 1 {
+                let n = cut_at(rest, 1)
+                if n == 0 { n = 1; while n < rest.len() && (rest.byte(n) & 0xC0u8) == 0x80u8 { n += 1 } }
+                let good = n
+                while n < rest.len() {
+                    n += 1
+                    while n < rest.len() && (rest.byte(n) & 0xC0u8) == 0x80u8 { n += 1 }
+                    if v.measure_text(rest[0..n], f) > max { break }
+                    good = n
+                }
+                if good >= rest.len() { break }
+                out.push(rest[0..good].clone())
+                rest = rest[good..rest.len()].clone()
+                if out.len() >= most { break }
+            }
+            line = rest
+            if out.len() >= most { break }
+        }
+        if out.len() < most { out.push(line) }
+        if out.len() >= most { break }
+    }
+    out
+}
+
+/// A paragraph.
+priv fn para(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, size: f32, face: u8, max: f32) {
+    para_max(mut v, key, text, ink, size, face, max, 40)
+}
+
+priv fn para_max(mut v: ui.View<Msg>, key: str, text: str, ink: ui.Color, size: f32, face: u8, max: f32, most: u64) {
+    let lines = wrap(mut v, text, font(size, face), max, most)
+    let st = v.style(ui.Style { color: .Some(ink), font: font(size, face) })
+    v.col(key, ui.Box { w: px(max) }) { mut v =>
+        for i in 0..lines.len() {
+            v.row_ix(i, ui.Box { h: px((size * 1.42).round()), align: .Center }) { mut v => v.text("l", lines[i], st) }
+        }
+    }
+}
+
+/// Draws a Lucide icon as vector strokes in a box `size` points square.
+priv fn icon(mut v: ui.View<Msg>, key: str, kind: str, size: f32, ink: ui.Color) { icon_w(mut v, key, kind, size, ink, 0.0) }
+
+priv fn icon_w(mut v: ui.View<Msg>, key: str, kind: str, size: f32, ink: ui.Color, weight: f32) {
+    let ops = icon_ops(kind)
+    let k = size / 24.0
+    let width = if weight > 0.0 { weight } else { std.num.max(1.25, 2.0 * k * 0.9) }
+    let st = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut cx =>
+        let i: u64 = 0
+        while i < ops.len() {
+            if ops[i] == 0.0 && i + 4 < ops.len() {
+                cx.line(ui.canvas.Pt.new(ops[i + 1] * k, ops[i + 2] * k), ui.canvas.Pt.new(ops[i + 3] * k, ops[i + 4] * k), st)
+                i += 5
+            } else if ops[i] == 1.0 && i + 8 < ops.len() {
+                cx.cubic_bezier(ui.canvas.Pt.new(ops[i + 1] * k, ops[i + 2] * k), ui.canvas.Pt.new(ops[i + 3] * k, ops[i + 4] * k),
+                    ui.canvas.Pt.new(ops[i + 5] * k, ops[i + 6] * k), ui.canvas.Pt.new(ops[i + 7] * k, ops[i + 8] * k), st)
+                i += 9
+            } else { break }
+        }
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Look { Main, Plain, Danger, Quiet }
+
+/// The one push button: 24 points tall, radius 6, 12-point medium text.
+priv fn button(t: Theme, mut v: ui.View<Msg>, key: str, words: str, glyph: str, look: Look, msg: Msg) {
+    let (bg, ink, edge) = match look {
+        .Main => (c(t.accent), c(t.on_accent), ui.Color.clear()),
+        .Plain => (c(t.raised), c(t.text), c(t.edge)),
+        .Danger => (c(t.bad), c(if t.dark { 0x2A0C08u32 } else { 0xFFFFFFu32 }), ui.Color.clear()),
+        .Quiet => (ui.Color.clear(), c(t.dim), ui.Color.clear()),
+    }
+    let over = match look {
+        .Main => mix(t.accent, 0x000000u32, 0.10),
+        .Danger => mix(t.bad, 0x000000u32, 0.08),
+        .Plain => mix(t.raised, t.text, 0.05),
+        .Quiet => ov(t, 0.06),
+    }
+    let down = match look {
+        .Main => mix(t.accent, 0x000000u32, 0.20), .Danger => mix(t.bad, 0x000000u32, 0.16), .Plain => mix(t.raised, t.text, 0.10), .Quiet => ov(t, 0.10),
+    }
+    let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(over), pressed_bg: .Some(down), radius: 6.0, border_w: 1.0, border: .Some(edge) })
+    v.row(key, ui.Box { w: .Hug, h: px(BUTTON_H), align: .Center, justify: .Center, gap: 5.0, style: st, pad: ui.Insets { left: if glyph.is_empty() { 10.0 } else { 7.0 }, right: 10.0 } }) { mut v =>
+        v.on_click(msg.clone())
+        if !glyph.is_empty() { icon(mut v, "i", glyph, 13.0, ink) }
+        tx(mut v, "t", words, ink, 12.0, ui.FACE_MEDIUM)
+    }
+}
+
+/// A square button with only an icon. `label` is what a screen reader says.
+priv fn icon_button(t: Theme, mut v: ui.View<Msg>, key: str, label: str, glyph: str, msg: Msg) {
+    v.stack(key, ui.Box { w: px(24.0), h: px(24.0) }) { mut v =>
+        let st = v.style(ui.Style { font: ui.Font.sized(0.0, 0u8), radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ov(t, 0.07)), pressed_bg: .Some(ov(t, 0.12)), pad: ui.Insets.zero() })
+        v.button_box("b", label, .Fill, .Fill, st, msg.clone())
+        v.row("o", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); icon(mut v, "i", glyph, 14.0, c(t.dim)) }
+    }
+}
+
+/// A switch, 18 points tall.
+priv fn toggle(t: Theme, mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) { switch(t, mut v, key, label, on, 18.0, false, msg) }
+
+/// The switch at any height; lists use 16, and mute it while everything is paused.
+priv fn switch(t: Theme, mut v: ui.View<Msg>, key: str, label: str, on: bool, h: f32, muted: bool, msg: Msg) {
+    let w = (h * 1.7).round()
+    v.stack(key, ui.Box { w: px(w), h: px(h) }) { mut v =>
+        let x = v.spring("x", if on { 1.0 } else { 0.0 }, ui.motion.SNAP)
+        let track = ui.Color.mix_srgb(mix(t.main, t.text, if t.dark { 0.26 } else { 0.20 }), if muted { mix(t.main, t.accent, 0.45) } else { c(t.accent) }, std.num.clamp(x, 0.0, 1.0))
+        let st = v.style(ui.Style { font: ui.Font.sized(0.0, 0u8), radius: h / 2.0, bg: .Some(track), hover_bg: .Some(track), pressed_bg: .Some(track), pad: ui.Insets.zero() })
+        v.button_box("b", label, .Fill, .Fill, st, msg.clone())
+        v.describe_switch(on)
+        v.row("o", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(2.0 + x * (w - h), 2.0, h - 4.0, h - 4.0), fill: c(0xFFFFFFu32), radius: h / 2.0 - 2.0 })
+        }
+    }
+}
+
+/// Every key with one character is the same width, so columns of keys line up.
+priv fn cap_width(mut v: ui.View<Msg>, cap: str, f: ui.Font, h: f32) -> f32 {
+    if std.text.char_count(cap) < 2 { return if h > 20.0 { h + 2.0 } else { h } }
+    std.num.max(h, (v.measure_text(cap, f) + h * 0.6).ceil())
+}
+
+/// One keyboard key. Modifiers and arrows are drawn as icons, so they look the same everywhere.
+priv fn keycap(t: Theme, mut v: ui.View<Msg>, ix: u64, cap: str, big: bool, quiet: bool) {
+    let h: f32 = if big { 28.0 } else { 19.0 }
+    let glyph = match cap {
+        "\u{2318}" => "command", "\u{2325}" => "option", "\u{21E7}" => "arrow-big-up", "\u{2303}" => "chevron-up",
+        "\u{2190}" => "arrow-left", "\u{2192}" => "arrow-right", "\u{2191}" => "arrow-up", "\u{2193}" => "arrow-down", _ => "",
+    }
+    let ink = if quiet { c(t.faint) } else { c(t.text) }
+    // In lists a key is a quiet fill. Where you set it, it looks like the key you press.
+    let st = if big {
+        v.style(ui.Style { bg: .Some(c(t.raised)), radius: 6.0, border_w: 1.0, border: .Some(c(t.edge)), shadow_blur: 0.0, shadow_dy: 1.5, shadow_alpha: if t.dark { 0.55 } else { 0.13 } })
+    } else { v.style(ui.Style { bg: .Some(c(t.key)), radius: 4.5 }) }
+    let f = font(if big { 13.0 } else { 11.0 }, ui.FACE_MEDIUM)
+    let w = if glyph.is_empty() { cap_width(mut v, cap, f, h) } else { cap_width(mut v, "K", f, h) }
+    v.row_at("k", ix, ui.Box { w: px(w), h: px(h), align: .Center, justify: .Center, style: st }) { mut v =>
+        if glyph.is_empty() { tx(mut v, "t", cap, ink, f.size_pt, ui.FACE_MEDIUM) } else { icon_w(mut v, "i", glyph, if big { 14.0 } else { 11.0 }, ink, if big { 1.45 } else { 1.2 }) }
+    }
+}
+
+priv fn keys_width(mut v: ui.View<Msg>, caps: Vec<str>, big: bool) -> f32 {
+    let w: f32 = 0.0
+    let h: f32 = if big { 28.0 } else { 19.0 }
+    for k in caps {
+        let f = font(if big { 13.0 } else { 11.0 }, ui.FACE_MEDIUM)
+        w += cap_width(mut v, k, f, h) + 3.0
+    }
+    std.num.max(0.0, w - 3.0)
+}
+
+priv fn keycaps(t: Theme, mut v: ui.View<Msg>, key: str, caps: Vec<str>, big: bool, quiet: bool) {
+    v.row(key, ui.Box { w: .Hug, align: .Center, gap: if big { 7.0 } else { 3.0 } }) { mut v =>
+        for i in 0..caps.len() { keycap(t, mut v, i, caps[i], big, quiet) }
+    }
+}
+
+/// The leader and its letter as one key, so the pair reads as a second way to press.
+priv fn leader_pill(t: Theme, mut v: ui.View<Msg>, key: str, name: str, quiet: bool) {
+    let cap = match keymonk.keys.code_of(name) { .Some(k) => keymonk.keys.cap_of(k), .None => name.clone() }
+    let ink = c(if quiet { t.faint } else { t.text })
+    let st = v.style(ui.Style { bg: .Some(c(t.key)), radius: 4.5 })
+    v.row(key, ui.Box { w: .Hug, h: px(19.0), align: .Center, gap: 4.0, style: st, pad: ui.Insets { left: 5.0, right: 6.0 } }) { mut v =>
+        icon_w(mut v, "i", LEADER_ICON, 11.0, if quiet { ink } else { c(t.dim) }, 1.2)
+        tx(mut v, "t", cap, ink, 11.0, ui.FACE_MEDIUM)
+    }
+}
+
+priv fn pill_width(mut v: ui.View<Msg>, name: str) -> f32 {
+    let cap = match keymonk.keys.code_of(name) { .Some(k) => keymonk.keys.cap_of(k), .None => name.clone() }
+    26.0 + v.measure_text(cap, font(11.0, ui.FACE_MEDIUM)).ceil()
+}
+
+/// The caps for a shortcut, using what the person's own keyboard says on the last key.
+priv fn caps_of(s: keymonk.store.Shortcut) -> Vec<str> {
+    let .Some(k) = s.keys else { return [] }
+    let caps = k.caps()
+    if !s.cap.is_empty() && !caps.is_empty() { let n = caps.len() - 1; caps[n] = s.cap.clone() }
+    caps
+}
+
+/// An action's icon, drawn plainly. Colour is left to the icons of real apps beside it.
+priv fn tile(t: Theme, mut v: ui.View<Msg>, key: str, k: keymonk.actions.Kind, size: f32, off: bool) {
+    v.row(key, ui.Box { w: px(size), h: px(size), align: .Center, justify: .Center }) { mut v =>
+        icon(mut v, "i", k.icon(), std.num.min(17.0, (size * 0.72).round()), c(if off { t.faint } else { t.text }))
+    }
+}
+
+priv fn path_of(a: App, id: str) -> str { for e in a.apps { if e.id == id { return e.path.clone() } }; "" }
+
+/// The app's real icon on a Mac, or the action's tile when there is none to show.
+priv fn face(a: App, mut v: ui.View<Msg>, key: str, act: keymonk.actions.Action, size: f32, off: bool) {
+    let t = theme(a)
+    let p = if act.app_id.is_empty() || !(std.os.target() is .MacOs) { "" } else { path_of(a, act.app_id) }
+    if p.is_empty() { tile(t, mut v, key, act.kind, size, off); return }
+    let st = v.style(ui.Style { opacity: if off { 0.45 } else { 1.0 } })
+    v.row(key, ui.Box { w: px(size), h: px(size), style: st }) { mut v =>
+        v.icon("i", p, ui.Size { w: size, h: size }, ui.IconSpec { kind: .File, tint: .Native { alpha: 1.0 } })
+    }
+}
+
+/// The box around a text field. `key` is also what a request to focus it names.
+priv fn text_field(t: Theme, mut v: ui.View<Msg>, key: str, hint: str, value: str, w: ui.Sizing, mono: bool, send: (move str) -> Msg) {
+    let id = v.scope_id().child(key)
+    let st = v.style(ui.Style {
+        bg: .Some(c(t.raised)), radius: 6.0, border_w: 1.0, border: .Some(c(t.edge)), pad: ui.Insets.xy(8.0, 0.0),
+        color: .Some(c(if value.is_empty() { t.faint } else { t.text })), caret_ink: .Some(c(t.accent_ink)), focus_for: id, font: font(FONT, if mono { ui.FACE_MONO } else { ui.FACE_REGULAR }),
+    })
+    v.field(key, hint, value, ui.FieldSpec { w, h: px(27.0), style: st }, send)
+}
+
+/// A search box with its icon.
+priv fn search_field(t: Theme, mut v: ui.View<Msg>, key: str, hint: str, value: str, w: f32, h: f32, clear: Msg, send: (move str) -> Msg) {
+    v.stack("$key-box", ui.Box { w: px(w), h: px(h) }) { mut v =>
+        let id = v.scope_id().child(key)
+        let st = v.style(ui.Style {
+            bg: .Some(ov(t, 0.055)), radius: 6.0, border_w: 1.0, border: .Some(ui.Color.clear()), pad: ui.Insets { left: 26.0, right: 24.0, top: 0.0, bottom: 0.0 },
+            color: .Some(c(if value.is_empty() { t.faint } else { t.text })), caret_ink: .Some(c(t.accent_ink)), focus_for: id, font: font(FONT, ui.FACE_REGULAR),
+        })
+        v.field(key, hint, value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
+        v.row("o", ui.Box { w: px(26.0), h: .Fill, align: .Center, justify: .Center }) { mut v => v.decorative(); icon(mut v, "i", "search", 13.0, c(t.faint)) }
+        if !value.is_empty() {
+            v.row("x", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { right: 4.0 } }) { mut v =>
+                let xs = v.style(ui.Style { radius: 5.0, hover_bg: .Some(ov(t, 0.08)) })
+                v.row("c", ui.Box { w: px(18.0), h: px(18.0), align: .Center, justify: .Center, style: xs }) { mut v => v.on_click(clear.clone()); icon(mut v, "i", "x", 12.0, c(t.dim)) }
+            }
+        }
+    }
+}
+
+priv fn hairline(t: Theme, mut v: ui.View<Msg>, key: str) {
+    let st = v.style(ui.Style { bg: .Some(c(t.border)) })
+    v.rect(key, ui.Box { w: .Fill, h: px(1.0), style: st })
+}
+
+/// A small line with an icon, for warnings and notes under a control.
+priv fn note(t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, text: str, ink: u32, max: f32) {
+    let _ = t
+    v.row(key, ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+        v.row("g", ui.Box { w: px(14.0), h: px(16.0), align: .Center }) { mut v => icon(mut v, "i", glyph, 13.0, c(ink)) }
+        para(mut v, "t", text, c(ink), 11.0, ui.FACE_REGULAR, max - 21.0)
+    }
+}

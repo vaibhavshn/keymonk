@@ -1,0 +1,229 @@
+/// The shortcuts file: a plain TOML file you can read, edit and keep with your dotfiles.
+namespace keymonk.store
+
+pub struct Shortcut {
+    /// Keymonk's number for it while running; never saved.
+    pub uid: u32 = 0u32
+    /// "" means use the action's own words.
+    pub name: str = ""
+    pub keys: Option<keymonk.keys.Chord> = .None
+    /// What the key says on this keyboard, when it isn't a US one.
+    pub cap: str = ""
+    /// The single key pressed after the leader, as a key name such as "s", or "".
+    pub leader: str = ""
+    pub on: bool = true
+    pub action: keymonk.actions.Action
+}
+
+pub fn Shortcut.title(s: Shortcut) -> str { if s.name.trim().is_empty() { s.action.default_name() } else { s.name.trim() } }
+
+@derive(Copy, Eq)
+pub enum Look { System, Light, Dark }
+
+pub struct Settings {
+    pub leader: Option<keymonk.keys.Chord>
+    pub pause: Option<keymonk.keys.Chord> = .None
+    pub look: Look = .System
+    /// Whether Keymonk shows its icon in the menu bar.
+    pub menu_bar: bool = true
+}
+
+/// Control Option K: free on a standard Mac.
+pub fn default_leader() -> keymonk.keys.Chord { keymonk.keys.Chord { code: 40u32, mods: keymonk.keys.CTRL | keymonk.keys.ALT } }
+
+pub fn Settings.fresh() -> Settings { Settings { leader: .Some(default_leader()) } }
+
+pub struct File {
+    pub settings: Settings
+    pub items: Vec<Shortcut>
+    /// Entries that couldn't be used, in words. The rest still work.
+    pub problems: Vec<str>
+}
+
+pub enum Reading {
+    Ok { file: File }
+    /// The file isn't valid TOML, so nothing in it can be trusted or overwritten.
+    Broken { why: str }
+}
+
+priv fn text_of(t: toml.Value, key: str) -> str { t.get_str(key) ?? "" }
+
+priv fn chord_of(t: toml.Value, key: str, where: str, fallback: Option<keymonk.keys.Chord>, mut problems: Vec<str>) -> Option<keymonk.keys.Chord> {
+    let .Some(s) = t.get_str(key) else { return fallback }
+    if s.trim().is_empty() || s.trim() == "none" { return .None }
+    let c = keymonk.keys.parse(s)
+    let why = match c { .Some(k) => k.problem(), .None => "it isn't a shortcut Keymonk knows" }
+    if !why.is_empty() {
+        problems.push("$where: \"${s.trim()}\" can't be used. $why")
+        return .None
+    }
+    c
+}
+
+pub fn parse(text: str) -> Reading {
+    let root = toml.parse(text) catch { e => { return Reading.Broken { why: "$e" } } }
+    let problems: Vec<str> = []
+    let set = Settings.fresh()
+    if root.get_table("settings") is .Some(t) {
+        set.leader = chord_of(t, "leader", "Leader key", set.leader, mut problems)
+        set.pause = chord_of(t, "pause", "Pause key", .None, mut problems)
+        set.look = match text_of(t, "appearance") { "light" => Look.Light, "dark" => Look.Dark, _ => Look.System }
+        set.menu_bar = t.get_bool("menu_bar") ?? true
+    }
+    let items: Vec<Shortcut> = []
+    if root.get_array("shortcut") is .Some(list) {
+        let n: u64 = 0
+        for t in list {
+            n += 1
+            let id = text_of(t, "do")
+            let given = text_of(t, "name")
+            let where = if given.is_empty() { "Shortcut $n" } else { given.clone() }
+            let .Some(kind) = keymonk.actions.from_id(id) else {
+                problems.push(if id.is_empty() { "$where has no action." } else { "$where: Keymonk doesn't know the action \"$id\"." })
+                continue
+            }
+            let lead = keymonk.keys.lower(text_of(t, "after_leader").trim().clone())
+            let lead_name = if lead.is_empty() { "" } else { match keymonk.keys.code_of(lead) { .Some(c) => keymonk.keys.name_of(c) ?? "", .None => "" } }
+            if !lead.is_empty() && !leader_ok(lead_name) { problems.push("$where: \"$lead\" can't follow the leader key."); lead_name = "" }
+            items.push(Shortcut {
+                name: given,
+                keys: chord_of(t, "keys", where, .None, mut problems),
+                cap: text_of(t, "key_label"),
+                leader: lead_name,
+                on: t.get_bool("on") ?? true,
+                action: keymonk.actions.Action { kind, app: text_of(t, "app"), app_id: text_of(t, "app_id"), value: text_of(t, "value"), folder: text_of(t, "folder"), profile: text_of(t, "profile"), profile_name: text_of(t, "profile_name") },
+            })
+        }
+    }
+    Reading.Ok { file: File { settings: set, items, problems } }
+}
+
+/// Single keys that make sense after the leader. Space, Escape and Tab belong to the panel.
+pub fn leader_ok(name: str) -> bool {
+    match name { "" | "space" | "escape" | "tab" | "return" | "delete" | "slash" | "up" | "down" | "left" | "right" => false, _ => true }
+}
+
+priv fn line(mut out: std.bytes.Bytes, key: str, value: str) {
+    out.push_str(key)
+    out.push_str(" = ")
+    toml.write_toml_basic_str(mut out, value)
+    out.push_byte('\n')
+}
+
+pub const HEADER: str = """
+# Your Keymonk shortcuts. You can edit this file: Keymonk picks up changes when you save it.
+# Keymonk writes the file again when you change something in its window, and that drops
+# comments you add here.
+#
+# New commands, Apple Shortcuts, key presses and file opens stay off until you allow them
+# in Keymonk, even if "on" is true.
+
+"""
+
+pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(HEADER)
+    out.push_str("[settings]\n")
+    line(mut out, "leader", match set.leader { .Some(c) => c.text(), .None => "none" })
+    line(mut out, "pause", match set.pause { .Some(c) => c.text(), .None => "none" })
+    line(mut out, "appearance", match set.look { .Light => "light", .Dark => "dark", .System => "system" })
+    out.push_str(if set.menu_bar { "menu_bar = true\n" } else { "menu_bar = false\n" })
+    for s in items {
+        out.push_str("\n[[shortcut]]\n")
+        if !s.name.trim().is_empty() { line(mut out, "name", s.name.trim()) }
+        if s.keys is .Some(c) { line(mut out, "keys", c.text()) }
+        if !s.cap.is_empty() { line(mut out, "key_label", s.cap) }
+        if !s.leader.is_empty() { line(mut out, "after_leader", s.leader) }
+        line(mut out, "do", s.action.kind.id())
+        if !s.action.app.is_empty() { line(mut out, "app", s.action.app) }
+        if !s.action.app_id.is_empty() { line(mut out, "app_id", s.action.app_id) }
+        if !s.action.value.is_empty() { line(mut out, "value", s.action.value) }
+        if !s.action.folder.is_empty() { line(mut out, "folder", s.action.folder) }
+        if s.action.takes_profile() && !s.action.profile.is_empty() {
+            line(mut out, "profile", s.action.profile)
+            if !s.action.profile_name.is_empty() { line(mut out, "profile_name", s.action.profile_name) }
+        }
+        if !s.on { out.push_str("on = false\n") }
+    }
+    out.to_str() ?? ""
+}
+
+// ---- where things are kept ----
+
+pub struct Paths {
+    pub dir: str
+    pub file: str
+    /// Fingerprints of the risky actions this person has allowed. Kept apart from the shortcuts
+    /// file, so sharing or importing that file never carries approval with it.
+    pub approved: str
+}
+
+pub fn paths(home: str, xdg: str, custom: str, mac: bool) -> Paths {
+    let base = if xdg.starts_with("/") { xdg.clone() } else { "$home/.config" }
+    let dir = "$base/keymonk"
+    let file = if custom.starts_with("/") { custom.clone() } else { "$dir/shortcuts.toml" }
+    let approved = if mac { "$home/Library/Application Support/Keymonk/allowed" } else { "$dir/allowed" }
+    Paths { dir, file, approved }
+}
+
+pub fn read_allowed(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let out: Vec<str> = []
+    for l in text.lines() { let w = l.trim(); if w.len() == 64 { out.push(w.clone()) } }
+    out
+}
+
+pub fn write_allowed(path: str, allowed: Vec<str>) -> bool needs { std.sys.Fs } {
+    let dir = std.path.parent(path) ?? "."
+    let _ = try std.sys.Fs.make_dir_all(dir)
+    let text = "${std.text.join(allowed, "\n")}\n"
+    (try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))).is_ok()
+}
+
+// ---- clashes ----
+
+pub struct Clash {
+    pub text: str
+    /// True when the shortcut can't be saved like this; false for a warning.
+    pub hard: bool
+}
+
+/// What the most used app shortcuts do. Taking one of these over breaks it in every app.
+priv fn everyday(c: keymonk.keys.Chord) -> str {
+    if c.mods == keymonk.keys.CMD {
+        return match keymonk.keys.name_of(c.code) ?? "" {
+            "c" => "Copy", "v" => "Paste", "x" => "Cut", "z" => "Undo", "a" => "Select All", "s" => "Save", "w" => "Close",
+            "q" => "Quit", "t" => "New Tab", "n" => "New", "f" => "Find", "p" => "Print", "o" => "Open", "h" => "Hide",
+            "m" => "Minimise", "comma" => "Settings", "tab" => "the app switcher", "grave" => "Next Window", "r" => "Reload",
+            "l" => "the address bar", _ => "",
+        }
+    }
+    if c.mods == (keymonk.keys.CMD | keymonk.keys.SHIFT) {
+        return match keymonk.keys.name_of(c.code) ?? "" { "z" => "Redo", "t" => "Reopen Tab", "n" => "New Private Window", "s" => "Save As", _ => "" }
+    }
+    ""
+}
+
+/// Checks `c` against Keymonk's own shortcuts, then macOS, then what most apps use.
+pub fn clash(c: keymonk.keys.Chord, skip: u32, items: Vec<Shortcut>, set: Settings, system: Vec<keymonk.keys.Chord>) -> Option<Clash> {
+    for s in items {
+        if s.uid != skip && s.keys == .Some(c) { return .Some(Clash { text: "Already used by \"${s.title()}\".", hard: true }) }
+    }
+    if skip != LEADER_ID && set.leader == .Some(c) { return .Some(Clash { text: "Already used as the leader key.", hard: true }) }
+    if skip != PAUSE_ID && set.pause == .Some(c) { return .Some(Clash { text: "Already used to pause Keymonk.", hard: true }) }
+    for k in system { if k == c { return .Some(Clash { text: "macOS uses ${c.words()} too. Change it there, or pick another.", hard: false }) } }
+    let w = everyday(c)
+    if !w.is_empty() { return .Some(Clash { text: "${c.words()} is $w in most apps. It would stop working there.", hard: false }) }
+    .None
+}
+
+pub fn leader_clash(key: str, skip: u32, items: Vec<Shortcut>) -> Option<Clash> {
+    if key.is_empty() { return .None }
+    for s in items { if s.uid != skip && s.leader == key { return .Some(Clash { text: "\"${s.title()}\" already uses this letter.", hard: true }) } }
+    .None
+}
+
+/// Numbers for Keymonk's own two shortcuts; a person's shortcuts start at FIRST_ID.
+pub const LEADER_ID: u32 = 1u32
+pub const PAUSE_ID: u32 = 2u32
+pub const FIRST_ID: u32 = 100u32

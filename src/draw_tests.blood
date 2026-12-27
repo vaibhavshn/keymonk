@@ -1,0 +1,170 @@
+namespace keymonk
+
+// Whole frames, drawn offscreen in states nobody designs for: first launch, nothing allowed,
+// hundreds of shortcuts, very long words, tiny windows.
+
+priv fn draws(view: str) {
+    let sheet = view.starts_with("sheet")
+    for (w, h) in [(900.0f32, 620.0f32), (680.0, 460.0), (2400.0, 1400.0), (300.0, 200.0), (1.0, 1.0)] {
+        let a = demo(view)
+        a.w = w
+        a.h = h
+        let host = ui.Window.headless(.Dark)
+        let scene = ui.Scene.open<Msg>(2048u64, w, h)
+        scene.prefer(.Instant)
+        for _ in 0..2u64 {
+            let _ = if sheet { scene.step_with(a, mut host, ui.OutlineText {}, draw_sheet) } else { scene.step_with(a, mut host, ui.OutlineText {}, draw) }
+            scene.invalidate()
+        }
+        assert scene.node_count() > 0
+        scene.close()
+    }
+}
+
+test "draws first launch and every page of it" {
+    for v in ["first", "first-light"] { draws(v) }
+}
+
+test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "toast", "badtoast"] { draws(v) } }
+
+test "draws the other pages" { for v in ["ideas", "leader", "refused", "review", "perm", "settings"] { draws(v) } }
+
+test "draws the editor in every state" { for v in ["new", "apps", "record", "holding", "taken", "edit", "profiles", "command", "clash", "press"] { draws(v) } }
+
+test "draws the leader panel" { for v in ["sheet", "sheetsearch", "sheetnote", "sheet-light"] { draws(v) } }
+
+test "draws every page with nothing in it" {
+    for p in [Page.List, Page.Leader, Page.Review, Page.Ideas, Page.Permissions, Page.Settings, Page.Edit] {
+        let a = demo_empty()
+        a.apps.clear()
+        a.page = p
+        a.set.leader = .None
+        a.path = ""
+        a.home = ""
+        for k in [Pick.Nothing, Pick.Action, Pick.App, Pick.Profile] {
+            a.pick = k
+            let host = ui.Window.headless(.Dark)
+            let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+            let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw)
+            scene.close()
+        }
+    }
+}
+
+test "every action can be edited, with and without its details" {
+    for k in keymonk.actions.all() {
+        let a = demo_empty()
+        update(mut a, Msg.New)
+        a.draft.action.kind = k
+        a.pick = .Nothing
+        a.tried = true
+        let host = ui.Window.headless(.Light)
+        let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+        let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw)
+        scene.close()
+    }
+}
+
+test "five hundred shortcuts draw" {
+    let a = demo_full()
+    let one = a.items[0].clone()
+    for i in 0..500u64 { let s = one.clone(); s.uid = 1000u32 + i.to_u32(); a.items.push(s) }
+    let host = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw)
+    a.sheet = Sheet { open: true, search: true, at: 400 }
+    scene.close()
+    let s2 = ui.Scene.open<Msg>(2048u64, SHEET_W, sheet_height(a))
+    let _ = s2.step_with(a, mut host, ui.OutlineText {}, draw_sheet)
+    s2.close()
+}
+
+test "every icon a page names exists" {
+    let have = icon_kinds()
+    for k in keymonk.actions.all() { assert have.contains(k.icon()) }
+    for n in ["search", "x", "plus", "chevron-left", "chevrons-up-down", "check", "circle-check", "triangle-alert", "info", "play", "trash-2", "settings", "shield-check", "shield-alert", "lightbulb", "list", "user-round", "globe", "upload", "download", "file-text", "lock", "corner-down-left", LEADER_ICON, "option", "command", "arrow-big-up", "chevron-up", "keyboard", "app-window"] { assert have.contains(n) }
+}
+
+/// Draws until clicks land where they show.
+priv fn settle(a: App, mut scene: ui.Scene<Msg>, mut host: ui.Window) { for _ in 0..2u64 { scene.invalidate(); let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw) } }
+
+priv fn click(mut a: App, mut scene: ui.Scene<Msg>, mut host: ui.Window, x: f32, y: f32) {
+    settle(a, mut scene, mut host)
+    scene.input_with(mut a, ui.Input.Move { x, y }, draw, on)
+    scene.input_with(mut a, ui.Input.Down { x, y }, draw, on)
+    scene.input_with(mut a, ui.Input.Up { x, y }, draw, on)
+    settle(a, mut scene, mut host)
+}
+
+test "clicking through the window: new shortcut, search, choose, switch, sidebar" {
+    let a = demo_full()
+    let host = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    scene.prefer(.Instant)
+    // The switch on the first row, not the row under it.
+    click(mut a, mut scene, mut host, a.w - 36.0, 97.0)
+    assert !a.items[0].on && a.page == Page.List
+    // The row itself.
+    click(mut a, mut scene, mut host, 400.0, 97.0)
+    assert a.page == Page.Edit && a.draft.uid == a.items[0].uid
+    click(mut a, mut scene, mut host, 222.0, 26.0)
+    assert a.page == Page.List
+    click(mut a, mut scene, mut host, a.w - 60.0, 26.0)
+    assert a.page == Page.Edit && a.pick == Pick.Action
+    // The search box takes the keyboard by itself, as the main loop asks it to.
+    scene.input_with(mut a, ui.Input.Focus { id: field_id(a, "pick") }, draw, on)
+    settle(a, mut scene, mut host)
+    assert scene.focused() == field_id(a, "pick")
+    scene.input_with(mut a, ui.Input.Commit { text: "dark" }, draw, on)
+    assert a.pick_query == "dark"
+    // The only row left.
+    click(mut a, mut scene, mut host, 400.0, 94.0)
+    assert a.draft.action.kind == keymonk.actions.Kind.DarkMode && a.rec == Rec.Keys
+    // Escape leaves the page once nothing is being recorded.
+    record_key(mut a, 53u32, 0u8, 27u32)
+    settle(a, mut scene, mut host)
+    scene.input_with(mut a, ui.Input.Key { key: .Escape }, draw, on)
+    assert a.page == Page.List
+    click(mut a, mut scene, mut host, 80.0, 193.0)
+    assert a.page == Page.Settings
+    // The pause switch at the bottom.
+    click(mut a, mut scene, mut host, 165.0, a.h - 32.0)
+    assert a.paused
+    scene.input_with(mut a, ui.Input.Key { key: ui.KeyIn.Char { ch: 110u32 }, mods: ui.Mods { cmd: true } }, draw, on)
+    assert a.page == Page.Edit
+    scene.close()
+}
+
+test "typing in the search box filters the list" {
+    let a = demo_full()
+    let host = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    scene.prefer(.Instant)
+    click(mut a, mut scene, mut host, 640.0, 26.0)
+    scene.input_with(mut a, ui.Input.Commit { text: "github" }, draw, on)
+    assert a.query == "github" && a.shown().len() == 1
+    settle(a, mut scene, mut host)
+    // The small x clears it again.
+    click(mut a, mut scene, mut host, 751.0, 26.0)
+    assert a.query.is_empty()
+    scene.close()
+}
+
+test "the list groups by what a shortcut works on, and its rows go where they show" {
+    let a = demo_full()
+    let sections: Vec<str> = []
+    for s in a.items { sections.push(s.action.section().title()) }
+    assert sections[0] == "Apps and files" && sections[1] == "Browser" && sections[3] == "System" && sections[4] == "Browser" && sections[5] == "Scripts and text" && sections[10] == "Apps and files"
+    let host = ui.Window.headless(.Dark)
+    let scene = ui.Scene.open<Msg>(2048u64, a.w, a.h)
+    scene.prefer(.Instant)
+    // The second row on screen is the project, eleventh in the file.
+    click(mut a, mut scene, mut host, 400.0, 139.0)
+    assert a.draft.uid == a.items[10].uid
+    // With one group left there is no heading, so the row moves up.
+    let b = demo_full()
+    b.query = "chrome new"
+    click(mut b, mut scene, mut host, 400.0, 73.0)
+    assert b.draft.uid == b.items[1].uid
+    scene.close()
+}

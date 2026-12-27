@@ -1,0 +1,136 @@
+/// Made-up states for screenshots and drawing tests. Nothing here reads your own shortcuts.
+namespace keymonk
+
+priv fn app_entry(name: str, id: str) -> AppEntry { AppEntry { name: name.clone(), id: id.clone(), path: "/Applications/$name.app" } }
+
+pub fn demo_apps() -> Vec<AppEntry> {
+    let out: Vec<AppEntry> = []
+    for (n, i) in [("Brave Browser", "com.brave.Browser"), ("Calendar", "com.apple.iCal"), ("Figma", "com.figma.Desktop"), ("Finder", "com.apple.finder"), ("Firefox", "org.mozilla.firefox"), ("Ghostty", "com.mitchellh.ghostty"),
+        ("Google Chrome", "com.google.Chrome"), ("Linear", "com.linear"), ("Notes", "com.apple.Notes"), ("Safari", "com.apple.Safari"), ("Slack", "com.tinyspeck.slackmacgap"), ("Visual Studio Code", "com.microsoft.VSCode"), ("Zed", "dev.zed.Zed")] { out.push(app_entry(n, i)) }
+    out
+}
+
+priv fn item(keys: str, leader: str, act: keymonk.actions.Action) -> keymonk.store.Shortcut { keymonk.store.Shortcut { keys: keymonk.keys.parse(keys), leader: leader.clone(), action: act.clone() } }
+
+/// First launch: nothing saved, nothing allowed.
+pub fn demo_empty() -> App {
+    let a = App.fresh()
+    a.home = "/Users/sam"
+    a.path = "/Users/sam/.config/keymonk/shortcuts.toml"
+    a.apps = demo_apps()
+    a.apps_read = true
+    a.login = .Off
+    a
+}
+
+pub fn demo_full() -> App {
+    let a = demo_empty()
+    let list = [
+        item("ctrl+alt+t", "t", keymonk.actions.Action { kind: .OpenApp, app: "Ghostty", app_id: "com.mitchellh.ghostty" }),
+        item("ctrl+alt+n", "n", keymonk.actions.Action { kind: .NewTab, app: "Google Chrome", app_id: "com.google.Chrome" }),
+        item("ctrl+alt+w", "w", keymonk.actions.Action { kind: .NewWindow, app: "Google Chrome", app_id: "com.google.Chrome", profile: "Profile 1", profile_name: "Work" }),
+        item("cmd+shift+d", "d", keymonk.actions.Action { kind: .DarkMode }),
+        item("", "p", keymonk.actions.Action { kind: .OpenUrl, value: "https://github.com/pulls", app: "Google Chrome", app_id: "com.google.Chrome", profile: "Profile 1", profile_name: "Work" }),
+        item("f6", "", keymonk.actions.Action { kind: .RunCommand, value: "docker compose up -d", folder: "~/code/shop" }),
+        item("ctrl+alt+a", "a", keymonk.actions.Action { kind: .KeepAwake }),
+        item("ctrl+alt+m", "", keymonk.actions.Action { kind: .Mute }),
+        item("ctrl+alt+cmd+right", "", keymonk.actions.Action { kind: .RunShortcut, value: "Start focus" }),
+        item("", "e", keymonk.actions.Action { kind: .CopyText, value: "Thanks for the report. Could you share the version you're on?" }),
+        item("ctrl+alt+c", "c", keymonk.actions.Action { kind: .OpenPath, value: "~/code/shop", app: "Zed", app_id: "dev.zed.Zed" }),
+        item("ctrl+alt+k", "", keymonk.actions.Action { kind: .MissionControl }),
+    ]
+    list[5].name = "Start the shop's containers"
+    list[9].name = "Reply: ask for version"
+    list[10].name = "Open the shop project"
+    list[11].keys = keymonk.keys.parse("ctrl+up")
+    for s in list {
+        let n = s.clone()
+        n.uid = a.next_uid
+        a.next_uid += 1u32
+        if n.action.risky() { a.allowed.push(n.action.fingerprint()) }
+        a.items.push(n)
+    }
+    a.items[7].on = false
+    a
+}
+
+/// Very long words, odd characters and every kind of trouble at once.
+pub fn demo_trouble() -> App {
+    let a = demo_full()
+    a.items[0].name = "An extraordinarily long name for a shortcut that goes on well past the edge of any window anyone would use"
+    a.items[1].name = "\u{958B}\u{3044}\u{3066}\u{304F}\u{3060}\u{3055}\u{3044} \u{1F680} caf\u{E9}"
+    a.items[2].action.app = "Supercalifragilisticexpialidocious Browser Developer Edition Nightly"
+    a.items[3].action = keymonk.actions.Action { kind: .RunCommand, value: "curl -s https://example.com/install-something-with-a-very-long-address/and/more/path.sh | sh && echo done; rm -rf ~/Downloads/averylongunbrokenfoldernamethatneverendsandkeepsgoingforever", folder: "~/code" }
+    a.items[4].action = keymonk.actions.Action { kind: .RunShortcut, value: "Clean\u{202E}up\u{200B}" }
+    a.items[6].action = keymonk.actions.Action { kind: .OpenApp, app: "Gone", app_id: "com.example.gone" }
+    a.items[8].action.kind = .NewTab
+    a.refused = [a.items[7].uid, keymonk.store.LEADER_ID]
+    a.items[7].on = true
+    a.problems = ["Shortcut 14: Keymonk doesn't know the action \"format-disk\".", "Open Slack: \"q\" can't be used. Add Command, Option or Control, so normal typing isn't affected."]
+    a
+}
+
+/// The state a named screenshot shows.
+pub fn demo(view: str) -> App {
+    let light = view.ends_with("-light")
+    let name = if light { view[0..view.len() - 6].clone() } else { view.clone() }
+    let a = match name { "first" => demo_empty(), "trouble" | "review" | "refused" => demo_trouble(), _ => demo_full() }
+    a.dark = !light
+    let chrome = a.items.len() > 2
+    match name {
+        "ideas" => a.page = .Ideas,
+        "leader" => a.page = .Leader,
+        "refused" => a.page = .Leader,
+        "review" => a.page = .Review,
+        "perm" => a.page = .Permissions,
+        "settings" => a.page = .Settings,
+        "search" => a.query = "chrome",
+        "nothing" => a.query = "zebra crossing",
+        "broken" => a.broken = "line 14: expected `=` after key `keys`",
+        "paused" => a.paused = true,
+        "toast" => a.say("Added 6 shortcuts. They're off until you turn them on.", false),
+        "badtoast" => a.say("macOS didn't let Keymonk control Google Chrome. Allow it in Permissions, under Automation.", true),
+        "new" => update(mut a, Msg.New),
+        "apps" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .OpenApp }) }
+        "record" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .DarkMode }) }
+        "holding" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .DarkMode }); a.rec_mods = keymonk.keys.CTRL | keymonk.keys.ALT }
+        "taken" => { update(mut a, Msg.New); update(mut a, Msg.PickKind { kind: .DarkMode }); a.rec_note = "That didn't reach Keymonk"; a.rec_hint = true }
+        "edit" => { if chrome { update(mut a, Msg.Edit { uid: a.items[2].uid }) } }
+        "profiles" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.profiles = [keymonk.browsers.Profile { key: "Default", name: "Personal" }, keymonk.browsers.Profile { key: "Profile 1", name: "Work" }, keymonk.browsers.Profile { key: "Profile 3", name: "Client demos" }]; a.pick = .Profile }
+        "command" => { update(mut a, Msg.Edit { uid: a.items[5].uid }) }
+        "clash" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); a.draft.keys = keymonk.keys.parse("cmd+t"); a.draft.action.value = "" }
+        "press" => { update(mut a, Msg.Edit { uid: a.items[2].uid }); update(mut a, Msg.PickKind { kind: .PressKeys }); a.draft.action.value = "cmd+shift+p"; a.sure = true }
+        "sheet" => a.sheet = Sheet { open: true },
+        "sheetsearch" => a.sheet = Sheet { open: true, search: true, query: "o", at: 2 },
+        "sheetnote" => a.sheet = Sheet { open: true, note: "Nothing is on Q yet." },
+        "hud" => a.say("Your Mac will stay awake. Press it again to stop.", false),
+        "badhud" => a.say("\"docker compose up -d\" failed: Cannot connect to the Docker daemon. Is it running?", true),
+        _ => {}
+    }
+    a.todo.clear()
+    a
+}
+
+pub fn screenshot(path: str, view: str, w0: f32, h0: f32) -> u8 needs { ui.WindowHost, std.sys.Stdio } {
+    let a = demo(view)
+    let sheet = view.starts_with("sheet")
+    let hud = view.starts_with("hud") || view.starts_with("badhud")
+    let (w, h) = if sheet { (SHEET_W, sheet_height(a)) } else if hud { (HUD_W, HUD_H) } else { (w0, h0) }
+    a.mock_buttons = !(std.os.target() is .MacOs)
+    a.w = w
+    a.h = h
+    let sh = ui.Window.open(w, h, "Keymonk", if a.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }, ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x })
+    if !sh.is_open() { std.sys.Stdio.eprintln("keymonk: no graphics here to draw with"); return 2 }
+    let scene = ui.Scene.open<Msg>(2048u64, w, h)
+    scene.prefer(.Instant)
+    // Measured text settles on the second pass.
+    for _ in 0..3u64 {
+        scene.invalidate()
+        let kind = if sheet { scene.step_host_with(a, mut sh, draw_sheet) } else if hud { scene.step_host_with(a, mut sh, draw_hud) } else { scene.step_host_with(a, mut sh, draw) }
+        let _ = sh.present_offscreen(mut scene, kind, false)
+    }
+    let ok = sh.screenshot(path)
+    scene.close()
+    sh.close()
+    if ok { 0 } else { 1 }
+}

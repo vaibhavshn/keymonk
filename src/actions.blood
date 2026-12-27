@@ -1,0 +1,433 @@
+/// What a shortcut does, and the exact steps that carry it out. Planning is separate from doing,
+/// so every step can be read and tested without a Mac.
+namespace keymonk.actions
+
+@derive(Copy, Eq)
+pub enum Kind {
+    OpenApp
+    NewTab
+    NewWindow
+    QuitApp
+    OpenPath
+    OpenUrl
+    DarkMode
+    KeepAwake
+    DisplaySleep
+    ScreenSaver
+    Mute
+    VolumeUp
+    VolumeDown
+    MissionControl
+    Screenshot
+    RunCommand
+    RunShortcut
+    CopyText
+    PressKeys
+}
+
+pub fn all() -> Vec<Kind> {
+    [.OpenApp, .NewTab, .NewWindow, .QuitApp, .OpenPath, .OpenUrl, .DarkMode, .KeepAwake, .DisplaySleep,
+     .ScreenSaver, .Mute, .VolumeUp, .VolumeDown, .MissionControl, .Screenshot, .RunCommand, .RunShortcut,
+     .CopyText, .PressKeys]
+}
+
+/// The word used in the shortcuts file.
+pub fn Kind.id(k: Kind) -> str {
+    match k {
+        .OpenApp => "open-app", .NewTab => "new-tab", .NewWindow => "new-window", .QuitApp => "quit-app",
+        .OpenPath => "open-file", .OpenUrl => "open-link", .DarkMode => "dark-mode", .KeepAwake => "keep-awake",
+        .DisplaySleep => "sleep-display", .ScreenSaver => "screen-saver", .Mute => "mute", .VolumeUp => "volume-up",
+        .VolumeDown => "volume-down", .MissionControl => "mission-control", .Screenshot => "screenshot",
+        .RunCommand => "run-command", .RunShortcut => "run-shortcut", .CopyText => "copy-text", .PressKeys => "press-keys",
+    }
+}
+
+pub fn from_id(id: str) -> Option<Kind> {
+    for k in all() { if k.id() == id { return .Some(k) } }
+    .None
+}
+
+pub fn Kind.title(k: Kind) -> str {
+    match k {
+        .OpenApp => "Open an app", .NewTab => "New tab in an app", .NewWindow => "New window in an app", .QuitApp => "Quit an app",
+        .OpenPath => "Open a file or folder", .OpenUrl => "Open a link", .DarkMode => "Toggle dark mode",
+        .KeepAwake => "Keep the Mac awake", .DisplaySleep => "Turn the display off", .ScreenSaver => "Start the screen saver",
+        .Mute => "Mute or unmute", .VolumeUp => "Volume up", .VolumeDown => "Volume down", .MissionControl => "Mission Control",
+        .Screenshot => "Screenshot tools", .RunCommand => "Run a command", .RunShortcut => "Run an Apple Shortcut",
+        .CopyText => "Copy saved text", .PressKeys => "Press keys in an app",
+    }
+}
+
+/// One line under the title in the action list.
+pub fn Kind.about(k: Kind) -> str {
+    match k {
+        .OpenApp => "Brings it forward. Press again to hide it.",
+        .NewTab => "Safari, Chrome, iTerm2, Ghostty and more.",
+        .NewWindow => "Opens the app first if it isn't running.",
+        .QuitApp => "You still get asked about unsaved work.",
+        .OpenPath => "A project, a document, a folder.",
+        .OpenUrl => "A dashboard, a repo, localhost.",
+        .DarkMode => "Switches between light and dark.",
+        .KeepAwake => "Press again to let it sleep.",
+        .DisplaySleep => "The Mac itself keeps running.",
+        .ScreenSaver => "Starts it straight away.",
+        .Mute => "Turns the sound off or back on.",
+        .VolumeUp => "Raises it by one step.",
+        .VolumeDown => "Lowers it by one step.",
+        .MissionControl => "Shows every open window.",
+        .Screenshot => "Opens Apple's capture bar.",
+        .RunCommand => "Runs in the background with your shell.",
+        .RunShortcut => "Anything from the Shortcuts app.",
+        .CopyText => "Puts a snippet on the clipboard.",
+        .PressKeys => "For apps that can't be controlled otherwise.",
+    }
+}
+
+/// Groups in the action list, the sidebar and the tile colours.
+@derive(Copy, Eq)
+pub enum Group { Apps, Open, System, Developer }
+
+pub fn Kind.group(k: Kind) -> Group {
+    match k {
+        .OpenApp | .NewTab | .NewWindow | .QuitApp => .Apps,
+        .OpenPath | .OpenUrl => .Open,
+        .RunCommand | .RunShortcut | .CopyText | .PressKeys => .Developer,
+        _ => .System,
+    }
+}
+
+/// The headings of the list, in order.
+@derive(Copy, Eq)
+pub enum Section { Apps, Browser, System, Scripts }
+
+pub fn Section.title(s: Section) -> str {
+    match s { .Apps => "Apps and files", .Browser => "Browser", .System => "System", .Scripts => "Scripts and text" }
+}
+
+pub fn Action.section(x: Action) -> Section {
+    if x.kind == Kind.OpenUrl { return .Browser }
+    match x.kind.group() {
+        .Apps => if keymonk.browsers.is_browser(x.app_id) { Section.Browser } else { Section.Apps },
+        .Open => .Apps,
+        .System => .System,
+        .Developer => if x.kind == Kind.PressKeys { Section.Apps } else { Section.Scripts },
+    }
+}
+
+pub fn Group.title(g: Group) -> str {
+    match g { .Apps => "Apps", .Open => "Files and links", .System => "Mac controls", .Developer => "Commands and text" }
+}
+
+pub fn Kind.icon(k: Kind) -> str {
+    match k {
+        .OpenApp => "app-window", .NewTab => "square-plus", .NewWindow => "copy-plus", .QuitApp => "circle-x",
+        .OpenPath => "folder", .OpenUrl => "link", .DarkMode => "moon", .KeepAwake => "coffee", .DisplaySleep => "monitor-off",
+        .ScreenSaver => "sparkles", .Mute => "volume-x", .VolumeUp => "volume-2", .VolumeDown => "volume-1",
+        .MissionControl => "layout-grid", .Screenshot => "camera", .RunCommand => "terminal", .RunShortcut => "workflow",
+        .CopyText => "clipboard", .PressKeys => "keyboard",
+    }
+}
+
+pub fn Kind.wants_app(k: Kind) -> bool {
+    match k { .OpenApp | .NewTab | .NewWindow | .QuitApp | .PressKeys => true, _ => false }
+}
+
+/// Files and links can be opened with a chosen app, or with their usual one.
+pub fn Kind.app_optional(k: Kind) -> bool { k == Kind.OpenPath || k == Kind.OpenUrl }
+
+/// Whether this action, with this app, can use one of the browser's profiles.
+pub fn Action.takes_profile(a: Action) -> bool {
+    (a.kind == Kind.NewWindow || a.kind == Kind.OpenUrl) && keymonk.browsers.family(a.app_id) != keymonk.browsers.Family.Neither
+}
+
+/// The label of the one text the action needs, or "" when it needs none.
+pub fn Kind.value_label(k: Kind) -> str {
+    match k {
+        .OpenPath => "File or folder", .OpenUrl => "Link", .RunCommand => "Command", .RunShortcut => "Name in the Shortcuts app",
+        .CopyText => "Text", .PressKeys => "Keys to press", _ => "",
+    }
+}
+
+pub fn Kind.value_hint(k: Kind) -> str {
+    match k {
+        .OpenPath => "~/code/my-project", .OpenUrl => "https://", .RunCommand => "make deploy",
+        .RunShortcut => "Start focus", .CopyText => "Text to copy", _ => "",
+    }
+}
+
+pub struct Action {
+    pub kind: Kind
+    pub app: str = ""
+    pub app_id: str = ""
+    pub value: str = ""
+    /// Where a command runs. "" means the home folder.
+    pub folder: str = ""
+    /// A browser profile: what the browser calls it, and the name people see.
+    pub profile: str = ""
+    pub profile_name: str = ""
+}
+
+/// One thing for the app to do now.
+@derive(Eq)
+pub enum Step {
+    /// Bring the app forward, or hide it when it's already in front.
+    ToggleApp { id: str, name: str }
+    QuitApp { id: str, name: str }
+    /// Start a program directly, with no shell in between.
+    Run { program: str, args: Vec<str>, folder: str, label: str, controls: str }
+    CopyText { text: str }
+    Awake
+    Press { id: str, name: str, keys: str }
+    Fail { why: str }
+}
+
+pub const SYSTEM_EVENTS: str = "System Events"
+
+const DARK_SCRIPT: str = "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"
+
+/// The script that opens a new tab, for apps that offer one. The app's id comes from this list
+/// and never from a file, so nothing a person types ends up inside a script.
+pub fn tab_script(id: str) -> Option<str> {
+    // Chrome and the browsers built on it share one set of scripting commands.
+    if keymonk.browsers.family(id) == keymonk.browsers.Family.Chromium {
+        return .Some("tell application id \"$id\"\nactivate\nif (count of windows) = 0 then\nmake new window\nelse\ntell front window to make new tab\nend if\nend tell")
+    }
+    match id {
+        "com.apple.Safari" => .Some("tell application id \"com.apple.Safari\"\nactivate\nif (count of windows) = 0 then\nmake new document\nelse\ntell front window to set current tab to (make new tab)\nend if\nend tell"),
+        "com.googlecode.iterm2" => .Some("tell application id \"com.googlecode.iterm2\"\nactivate\nif (count of windows) = 0 then\ncreate window with default profile\nelse\ntell current window to create tab with default profile\nend if\nend tell"),
+        "com.mitchellh.ghostty" => .Some("tell application id \"com.mitchellh.ghostty\"\nactivate\nif (count of windows) = 0 then\nnew window\nelse\nnew tab in front window\nend if\nend tell"),
+        _ => .None,
+    }
+}
+
+pub fn window_script(id: str) -> Option<str> {
+    match id {
+        "com.apple.Safari" => .Some("tell application id \"com.apple.Safari\"\nactivate\nmake new document\nend tell"),
+        "com.googlecode.iterm2" => .Some("tell application id \"com.googlecode.iterm2\"\nactivate\ncreate window with default profile\nend tell"),
+        "com.mitchellh.ghostty" => .Some("tell application id \"com.mitchellh.ghostty\"\nactivate\nnew window\nend tell"),
+        "com.apple.Terminal" => .Some("tell application id \"com.apple.Terminal\"\nactivate\ndo script \"\"\nend tell"),
+        "com.apple.finder" => .Some("tell application id \"com.apple.finder\"\nactivate\nmake new Finder window\nend tell"),
+        _ => .None,
+    }
+}
+
+priv fn run(program: str, args: Vec<str>, label: str) -> Step {
+    Step.Run { program: program.clone(), args: args.clone(), folder: "", label: label.clone(), controls: "" }
+}
+
+priv fn script(text: str, label: str, controls: str) -> Step {
+    Step.Run { program: "/usr/bin/osascript", args: ["-e", text.clone()], folder: "", label: label.clone(), controls: controls.clone() }
+}
+
+/// `~` at the start means the home folder.
+pub fn expand(path: str, home: str) -> str {
+    let p = path.trim()
+    if p == "~" { return home.clone() }
+    if p.starts_with("~/") { return "$home${p[1..p.len()]}" }
+    p
+}
+
+/// The part of a link before the colon, or "" when it isn't one.
+pub fn scheme(url: str) -> str {
+    let i: u64 = 0
+    while i < url.len() {
+        let b = url.byte(i)
+        if b == ':' {
+            if i == 0 { return "" }
+            let head: str = url[0..i].clone()
+            return keymonk.keys.lower(head)
+        }
+        let letter = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+        let other = (b >= '0' && b <= '9') || b == '+' || b == '-' || b == '.'
+        if !letter && !(other && i > 0) { return "" }
+        i += 1
+    }
+    ""
+}
+
+/// Adds https:// to a bare address like "github.com", and http:// to localhost.
+pub fn full_url(text: str) -> str {
+    let t = text.trim()
+    if t.starts_with("localhost") || t.starts_with("127.0.0.1") { return "http://$t" }
+    let s = scheme(t)
+    // "github.com:443" has a colon but no scheme.
+    if s.is_empty() || s.contains(".") { return if t.is_empty() { "" } else { "https://$t" } }
+    t
+}
+
+/// What's missing or wrong, in words for the editor, or "" when the action is ready.
+pub fn Action.problem(a: Action) -> str {
+    if a.kind.wants_app() && a.app_id.is_empty() { return "Choose an app." }
+    let v = a.value.trim()
+    if a.takes_profile() && !a.profile.is_empty() && !keymonk.browsers.key_ok(a.profile) { return "Choose the profile again." }
+    match a.kind {
+        .OpenPath => {
+            if v.is_empty() { return "Choose a file or folder." }
+            if !v.starts_with("/") && v != "~" && !v.starts_with("~/") { return "Start the path with / or ~/" }
+        }
+        .OpenUrl => {
+            if v.is_empty() || v == "https://" || v == "http://" { return "Enter a link." }
+            if v.contains(" ") { return "A link can't contain spaces." }
+        }
+        .RunCommand => if v.is_empty() { return "Enter a command." },
+        .RunShortcut => if v.is_empty() { return "Enter the name of a shortcut." },
+        .CopyText => if v.is_empty() { return "Enter the text to copy." },
+        .PressKeys => if keymonk.keys.parse(v).is_none() { return "Record the keys to press." },
+        _ => {}
+    }
+    let f = a.folder.trim()
+    if a.kind == Kind.RunCommand && !f.is_empty() && !f.starts_with("/") && f != "~" && !f.starts_with("~/") { return "Start the folder with / or ~/" }
+    ""
+}
+
+/// The steps for this action.
+pub fn Action.plan(a: Action, home: str, shell: str) -> Step {
+    let bad = a.problem()
+    if !bad.is_empty() { return Step.Fail { why: bad } }
+    let name = if a.app.is_empty() { a.app_id.clone() } else { a.app.clone() }
+    match a.kind {
+        .OpenApp => Step.ToggleApp { id: a.app_id.clone(), name },
+        .QuitApp => Step.QuitApp { id: a.app_id.clone(), name },
+        .NewTab if keymonk.browsers.family(a.app_id) == keymonk.browsers.Family.Firefox => run("/usr/bin/open", keymonk.browsers.open_args(a.app_id, "", "about:newtab"), "New tab in $name"),
+        .NewTab => match tab_script(a.app_id) {
+            .Some(s) => script(s, "New tab in $name", name),
+            // Terminal and Finder offer a new window but no new tab.
+            .None => match window_script(a.app_id) {
+                .Some(w) => script(w, "New window in $name", name),
+                .None => Step.Press { id: a.app_id.clone(), name, keys: "cmd+t" },
+            },
+        },
+        .NewWindow if a.takes_profile() => run("/usr/bin/open", keymonk.browsers.open_args(a.app_id, a.profile, ""), a.default_name()),
+        .NewWindow => match window_script(a.app_id) {
+            .Some(s) => script(s, "New window in $name", name),
+            .None => Step.Press { id: a.app_id.clone(), name, keys: "cmd+n" },
+        },
+        .PressKeys => Step.Press { id: a.app_id.clone(), name, keys: a.value.trim() },
+        .OpenPath => {
+            let p = expand(a.value, home)
+            let args: Vec<str> = []
+            if !a.app_id.is_empty() { args.push("-b"); args.push(a.app_id.clone()) }
+            args.push(p.clone())
+            run("/usr/bin/open", args, "Open $p")
+        }
+        .OpenUrl => {
+            let u = full_url(a.value)
+            // Only the browsers in Keymonk's own list are given a profile; any other app just gets the link.
+            if a.takes_profile() && !a.profile.is_empty() { return run("/usr/bin/open", keymonk.browsers.open_args(a.app_id, a.profile, u), "Open $u") }
+            run("/usr/bin/open", if a.app_id.is_empty() { [u.clone()] } else { ["-b", a.app_id.clone(), u.clone()] }, "Open $u")
+        }
+        .DarkMode => script(DARK_SCRIPT, "Toggle dark mode", SYSTEM_EVENTS),
+        .KeepAwake => Step.Awake,
+        .DisplaySleep => run("/usr/bin/pmset", ["displaysleepnow"], "Turn the display off"),
+        .ScreenSaver => run("/usr/bin/open", ["-a", "ScreenSaverEngine"], "Start the screen saver"),
+        .Mute => script("set volume output muted (not (output muted of (get volume settings)))", "Mute or unmute", ""),
+        .VolumeUp => script("set volume output volume ((output volume of (get volume settings)) + 6)", "Volume up", ""),
+        .VolumeDown => script("set volume output volume ((output volume of (get volume settings)) - 6)", "Volume down", ""),
+        .MissionControl => run("/usr/bin/open", ["-a", "Mission Control"], "Mission Control"),
+        .Screenshot => run("/usr/bin/open", ["-a", "Screenshot"], "Screenshot tools"),
+        .RunCommand => {
+            let f = if a.folder.trim().is_empty() { home.clone() } else { expand(a.folder, home) }
+            let sh = if shell.starts_with("/") { shell.clone() } else { "/bin/zsh" }
+            Step.Run { program: sh, args: ["-lc", a.value.clone()], folder: f, label: a.value.trim(), controls: "" }
+        }
+        .RunShortcut => run("/usr/bin/shortcuts", ["run", "--", a.value.trim()], "Shortcut ${a.value.trim()}"),
+        .CopyText => Step.CopyText { text: a.value.clone() },
+    }
+}
+
+/// Which macOS permission the action will ask for.
+@derive(Copy, Eq)
+pub enum Needs { Nothing, Automation, KeyPresses }
+
+pub fn Action.needs(a: Action) -> Needs {
+    match a.kind {
+        .DarkMode => .Automation,
+        .PressKeys => .KeyPresses,
+        .NewTab if keymonk.browsers.family(a.app_id) == keymonk.browsers.Family.Firefox => .Nothing,
+        .NewWindow if a.takes_profile() => .Nothing,
+        .NewTab => if tab_script(a.app_id).is_some() || window_script(a.app_id).is_some() || a.app_id.is_empty() { Needs.Automation } else { Needs.KeyPresses },
+        .NewWindow => if window_script(a.app_id).is_some() || a.app_id.is_empty() { Needs.Automation } else { Needs.KeyPresses },
+        _ => .Nothing,
+    }
+}
+
+/// Actions that could do harm when they come from a file someone else wrote. They stay off until
+/// the person has seen and allowed exactly this text.
+pub fn Action.risky(a: Action) -> bool {
+    match a.kind {
+        .RunCommand | .RunShortcut | .PressKeys | .OpenPath => true,
+        .OpenUrl => { let s = scheme(full_url(a.value)); s != "https" && s != "http" }
+        _ => false,
+    }
+}
+
+/// A fingerprint of everything the action would do. Changing any part changes it.
+pub fn Action.fingerprint(a: Action) -> str {
+    let b = std.bytes.Bytes.new()
+    for part in ["keymonk-1", a.kind.id(), a.app_id.clone(), a.value.clone(), a.folder.clone(), if a.takes_profile() { a.profile.clone() } else { "" }] {
+        b.push_u64(part.len())
+        b.push_byte(':')
+        b.push_str(part)
+    }
+    let sum = std.crypto.sha256(b.view_of())
+    let out = std.bytes.Bytes.with_capacity(64)
+    for x in sum {
+        out.push_byte("0123456789abcdef".byte((x >> 4u8).to_u64()))
+        out.push_byte("0123456789abcdef".byte((x & 15u8).to_u64()))
+    }
+    out.to_str() ?? ""
+}
+
+/// The name a shortcut gets until the person types one.
+pub fn Action.default_name(a: Action) -> str {
+    let app = if a.app.is_empty() { "an app" } else { a.app.clone() }
+    match a.kind {
+        .OpenApp => "Open $app",
+        .NewTab => if a.app.is_empty() || tab_script(a.app_id).is_some() || window_script(a.app_id).is_none() { "New tab in $app" } else { "New window in $app" },
+        .NewWindow => if a.takes_profile() && !a.profile.is_empty() { "New ${a.profile_label()} window in $app" } else { "New window in $app" },
+        .QuitApp => "Quit $app",
+        .OpenPath => if a.value.trim().is_empty() { "Open a file or folder" } else { "Open ${last_part(a.value)}" },
+        .OpenUrl => if a.value.trim().is_empty() || a.value.trim() == "https://" { "Open a link" } else { "Open ${short_url(a.value)}" },
+        .RunCommand => if a.value.trim().is_empty() { "Run a command" } else { "Run ${a.value.trim()}" },
+        .RunShortcut => if a.value.trim().is_empty() { "Run an Apple Shortcut" } else { a.value.trim() },
+        .PressKeys => match keymonk.keys.parse(a.value) { .Some(c) => "Press ${c.words()} in $app", .None => "Press keys in $app" },
+        _ => a.kind.title(),
+    }
+}
+
+pub fn Action.profile_label(a: Action) -> str { if a.profile_name.trim().is_empty() { a.profile.clone() } else { a.profile_name.trim() } }
+
+/// The quiet second line of a row.
+pub fn Action.detail(a: Action) -> str {
+    match a.kind {
+        .OpenApp => "Press again to hide it", .QuitApp => "Still asks about unsaved work",
+        .NewWindow if a.takes_profile() && !a.profile.is_empty() => "Browser profile",
+        .NewTab | .NewWindow => "Opens the app if it's closed",
+        .OpenPath => if a.app.is_empty() { a.value.trim() } else { "${a.value.trim()} in ${a.app}" },
+        .OpenUrl => {
+            let u = full_url(a.value)
+            if a.app.is_empty() { u } else if a.takes_profile() && !a.profile.is_empty() { "$u in ${a.app}, ${a.profile_label()}" } else { "$u in ${a.app}" }
+        }
+        .RunCommand => if a.folder.trim().is_empty() { a.value.trim() } else { "${a.value.trim()} in ${a.folder.trim()}" },
+        .RunShortcut => "Apple Shortcuts",
+        .CopyText => a.value.trim(),
+        .PressKeys => if a.app.is_empty() { "" } else { "In ${a.app}" },
+        _ => { let t = a.kind.about(); if t.ends_with(".") { t[0..t.len() - 1].clone() } else { t } }
+    }
+}
+
+pub fn last_part(path: str) -> str {
+    let p = path.trim()
+    let parts = p.split("/")
+    let i = parts.len()
+    while i > 0 { i -= 1; if !parts[i].is_empty() { return parts[i].clone() } }
+    p
+}
+
+priv fn short_url(u: str) -> str {
+    let t: str = u.trim().clone()
+    let from: u64 = 0
+    for pre in ["https://www.", "https://", "http://"] { if t.starts_with(pre) && t.len() > pre.len() { from = pre.len(); break } }
+    let to = if t.ends_with("/") && t.len() > from + 1 { t.len() - 1 } else { t.len() }
+    t[from..to].clone()
+}
