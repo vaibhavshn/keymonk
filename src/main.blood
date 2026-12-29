@@ -59,6 +59,8 @@ pub struct Desk {
     pub show_sheet: bool = false
     pub hide_sheet: bool = false
     pub place_sheet: bool = false
+    /// How many more times to draw the panel before it rests.
+    pub sheet_draws: u64 = 0
     pub blur: bool = false
     pub look: bool = true
     pub focus: str = ""
@@ -196,7 +198,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             .None => { stop(move desk); return 4 }
         }
         a.now = std.sys.Clock.now()
-        for k in 0..n { read_scripts(mut a, false); main_event(mut a, mut desk, ev.get(k), mut sh, mut scene, mut ime) }
+        for k in 0..n { if ev.get(k).kind != ui.engine.EV_MOVE { read_scripts(mut a, false) }; main_event(mut a, mut desk, ev.get(k), mut sh, mut scene, mut ime) }
 
         if desk.sheet {
             let m = {
@@ -273,6 +275,9 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         if desk.hide_sheet { desk.hide_sheet = false; a.sheet.open = false; if desk.sheet { sheet.set_visible(false); desk.sheet = false } }
         if a.sheet.open {
             let (wide, want) = sheet_window(a)
+            // Left open, it's only drawn when something on it changed, and a few times more: measured
+            // text settles on the second try, and macOS may drop a frame while the panel appears.
+            if a.dirty || desk.place_sheet || want != a.sheet_h { desk.sheet_draws = 4 }
             if desk.place_sheet {
                 // The way it was last put away is still queued, and would close it again.
                 drain(sheet, mut ev)
@@ -285,9 +290,11 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
                 // It grows downwards while you type, so only opening it moves it.
                 if desk.place_sheet { place(mut sheet, SHEET_W, want - SHEET_AIR * 2.0, 0.80, SHEET_AIR) }
             }
-            sheet_scene.invalidate()
-            let kind = sheet_scene.step_host_with(a, mut sheet, draw_sheet)
-            let _ = sheet.present(mut sheet_scene, kind, false)
+            if desk.sheet_draws > 0 || sheet_scene.wants_frame() || sheet.has_pending_submit() {
+                if desk.sheet_draws > 0 { desk.sheet_draws -= 1; sheet_scene.invalidate() }
+                let kind = sheet_scene.step_host_with(a, mut sheet, draw_sheet)
+                let _ = sheet.present(mut sheet_scene, kind, false)
+            }
             if desk.place_sheet { desk.place_sheet = false; sheet.set_visible(true); desk.sheet = true }
         }
 
