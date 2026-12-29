@@ -135,8 +135,7 @@ pub extern service Objc {
     @target(os = "macos") @objc_class("NSRunningApplication") fn running_class() -> Obj
     @target(os = "macos") @objc("runningApplicationsWithBundleIdentifier:") fn running(cls: Obj, id: Obj) -> Option<Obj>
 
-    @target(os = "macos") @objc("launchDate") fn launch_date(app: Obj) -> Option<Obj>
-    @target(os = "macos") @objc("timeIntervalSinceNow") fn since_now(date: Obj) -> f64
+    @target(os = "macos") @objc("systemUptime") fn uptime(me: Obj) -> f64
 
     @target(os = "macos") @objc_class("NSBundle") fn bundle_class() -> Obj
     @target(os = "macos") @objc("bundleWithPath:") fn bundle_at(cls: Obj, path: Obj) -> Option<Obj>
@@ -222,6 +221,18 @@ pub extern service Objc {
     @target(os = "macos") @objc("setAutoresizingMask:") fn set_stretch(view: Obj, mask: u64)
     @target(os = "macos") @objc("addSubview:positioned:relativeTo:") fn add_view(parent: Obj, view: Obj, order: i64, other: Obj)
     @target(os = "macos") @objc_class("NSView") fn view_class() -> Obj
+    @target(os = "macos") @objc_class("NSSwitch") fn switch_class() -> Obj
+    @target(os = "macos") @objc("setClipsToBounds:") fn set_cuts(view: Obj, on: bool)
+    @target(os = "macos") @objc("setControlSize:") fn set_control_size(control: Obj, size: u64)
+    @target(os = "macos") @objc("setRefusesFirstResponder:") fn never_focus(control: Obj, on: bool)
+    @target(os = "macos") @objc("sizeToFit") fn fit(control: Obj)
+    @target(os = "macos") @objc("setAction:") fn set_action(control: Obj, call: Sel)
+    @target(os = "macos") @objc("setState:") fn set_switch(control: Obj, state: i64)
+    @target(os = "macos") @objc("state") fn switch_state(control: Obj) -> i64
+    @target(os = "macos") @objc("setAccessibilityLabel:") fn set_spoken(control: Obj, words: Obj)
+    @target(os = "macos") @objc("setAlphaValue:") fn set_faint(view: Obj, alpha: f64)
+    @target(os = "macos") @objc("addSubview:") fn add_child(parent: Obj, view: Obj)
+    @target(os = "macos") @objc("removeFromSuperview") fn take_away(view: Obj)
     @target(os = "macos") @objc("setWantsLayer:") fn use_layer(view: Obj, on: bool)
     @target(os = "macos") @objc("layer") fn layer(view: Obj) -> Option<Obj>
     @target(os = "macos") @objc("setBackgroundColor:") fn set_layer_color(layer: Obj, color: u64)
@@ -862,20 +873,83 @@ pub fn set_login(on: bool) -> bool needs { Objc } {
     false
 }
 
-/// Whether the person logged in within the last three minutes, going by when the Finder started. For when
-/// macOS doesn't say why it opened Keymonk, as when it opens again what was open before a restart.
-pub fn just_logged_in() -> bool needs { Objc } {
+/// Whether the Mac itself started in the last five minutes. For when macOS doesn't say why it opened
+/// Keymonk, as when it opens again what was open before a restart.
+pub fn just_started() -> bool needs { Objc } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()
         defer Objc.pool_pop(pool)
-        let .Some(name) = ns("com.apple.finder") else { return false }
-        let .Some(list) = Objc.running(Objc.running_class(), name) else { return false }
-        if Objc.count(list) == 0 { return false }
-        let .Some(app) = Objc.at(list, 0u64) else { return false }
-        let .Some(d) = Objc.launch_date(app) else { return false }
-        return Objc.since_now(d) > -180.0
+        return match Objc.process(Objc.process_class()) { .Some(me) => Objc.uptime(me) < 300.0, .None => false }
     }
     false
+}
+
+// ---- switches ----
+
+/// A switch the page has room for: where, from the window's top left corner, and the part of the page
+/// that can be seen there, so one that's half scrolled away is cut off like everything else.
+pub struct Spec { pub which: u32, pub label: str, pub on: bool, pub muted: bool, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub cx: f32, pub cy: f32, pub cw: f32, pub ch: f32 }
+
+/// One of macOS's switches, in a box that cuts it off where the page ends.
+pub struct Shown { priv which: u32, priv box: Obj, priv knob: Obj, priv label: str, priv wide: f64, priv tall: f64 }
+
+pub struct Switches { pub list: Vec<Shown> = [] }
+
+/// Shows exactly these switches, keeping the ones that are there already so that they slide and don't jump.
+pub fn Switches.place(mut all: Switches, window: str, helper: Option<Obj>, want: Vec<Spec>) needs { Objc } {
+    if want.is_empty() && all.list.is_empty() { return }
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let .Some(to) = helper else { return }
+        let i: u64 = 0
+        while i < all.list.len() {
+            let still = false
+            for s in want { if s.which == all.list[i].which { still = true; break } }
+            if still { i += 1; continue }
+            if all.list.try_remove(i) is .Some(old) { Objc.take_away(old.box); Objc.release(old.knob); Objc.release(old.box) }
+        }
+        let .Some(win) = window_called(window) else { return }
+        let .Some(root) = Objc.content(win) else { return }
+        let tall = Objc.bounds(root).h
+        for s in want {
+            let at = all.list.len()
+            for j in 0..all.list.len() { if all.list[j].which == s.which { at = j; break } }
+            if at == all.list.len() {
+                let .Some(box) = Objc.make(Objc.view_class()) else { return }
+                let .Some(knob) = Objc.make(Objc.switch_class()) else { Objc.release(box); return }
+                Objc.set_cuts(box, true)
+                Objc.set_control_size(knob, 2u64)      // mini, as in System Settings
+                Objc.never_focus(knob, true)
+                Objc.fit(knob)
+                Objc.set_target(knob, to)
+                Objc.set_action(knob, Objc.sel(std.ffi.cstr_static("keymonkMenu:")))
+                Objc.set_tag(knob, 0i64 - s.which.to_i64())
+                Objc.set_switch(knob, if s.on { 1i64 } else { 0i64 })
+                Objc.add_child(box, knob)
+                Objc.add_child(root, box)
+                let size = Objc.frame(knob)
+                all.list.push(Shown { which: s.which, box, knob, label: "", wide: size.w, tall: size.h })
+            }
+            if all.list[at].label != s.label { if ns(s.label) is .Some(t) { Objc.set_spoken(all.list[at].knob, t) }; all.list[at].label = s.label.clone() }
+            let it = all.list[at]
+            let on = if s.on { 1i64 } else { 0i64 }
+            if Objc.switch_state(it.knob) != on { Objc.set_switch(it.knob, on) }
+            Objc.set_faint(it.knob, if s.muted { 0.45 } else { 1.0 })
+            // In the middle of its room: macOS leaves space for the knob to swell on every side.
+            let x = (s.x + s.w / 2.0).to_f64() - it.wide / 2.0
+            let y = (s.y + s.h / 2.0).to_f64() - it.tall / 2.0
+            let l = std.num.max(x, s.cx.to_f64())
+            let t = std.num.max(y, s.cy.to_f64())
+            let r = std.num.min(x + it.wide, (s.cx + s.cw).to_f64())
+            let b = std.num.min(y + it.tall, (s.cy + s.ch).to_f64())
+            let seen = r > l && b > t
+            Objc.set_hidden(it.box, !seen)
+            if !seen { continue }
+            Objc.set_frame(it.box, Area { x: l, y: tall - b, w: r - l, h: b - t })
+            Objc.set_frame(it.knob, Area { x: x - l, y: b - y - it.tall, w: it.wide, h: it.tall })
+        }
+    }
 }
 
 // ---- the glass sidebar ----

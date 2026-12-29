@@ -138,7 +138,7 @@ priv fn pause_row(a: App, t: Theme, mut v: ui.View<Msg>) {
             tx(mut v, "t", if a.paused { "Paused" } else { "Shortcuts are on" }, c(t.text), 11.5, ui.FACE_MEDIUM)
             tx(mut v, "d", if a.paused { "Nothing runs" } else { "Switch off to pause" }, c(t.faint), 11.0, ui.FACE_REGULAR)
         }
-        toggle(t, mut v, "sw", "Shortcuts", !a.paused, Msg.Pause)
+        toggle(t, mut v, "sw", SW_PAUSE, "Shortcuts", !a.paused, Msg.Pause)
     }
 }
 
@@ -309,7 +309,7 @@ priv fn shortcut_row(a: App, t: Theme, mut v: ui.View<Msg>, i: u64, w: f32, keys
         }
         // Shows up under the pointer, so the list stays quiet.
         v.row("del", ui.Box { w: px(20.0), h: px(24.0), align: .Center, justify: .End }) { mut v => if hot { icon_button(t, mut v, "b", "Delete ${s.title()}", "trash-2", Msg.Remove { uid: s.uid }) } }
-        switch(t, mut v, "sw", s.title(), state != State.Off && state != State.Review, 14.0, a.paused, Msg.Toggle { uid: s.uid })
+        switch(t, mut v, "sw", SW_ROW + s.uid, s.title(), state != State.Off && state != State.Review, 14.0, a.paused, Msg.Toggle { uid: s.uid })
     }
 }
 

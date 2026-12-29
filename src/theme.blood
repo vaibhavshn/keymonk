@@ -26,6 +26,8 @@ pub struct Theme {
     pub good: u32
     pub warn: u32
     pub bad: u32
+    /// Switches are macOS's own controls, placed over the page, and not drawn here.
+    pub native: bool = false
 }
 
 pub const LIGHT: Theme = Theme {
@@ -44,4 +46,8 @@ pub const DARK: Theme = Theme {
     good: 0x7DBE92u32, warn: 0xDDB062u32, bad: 0xEE8579u32,
 }
 
-pub fn theme(a: App) -> Theme { if a.dark { DARK } else { LIGHT } }
+pub fn theme(a: App) -> Theme {
+    let t = if a.dark { DARK } else { LIGHT }
+    t.native = a.native
+    t
+}

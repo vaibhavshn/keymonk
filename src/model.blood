@@ -188,6 +188,10 @@ pub struct Sheet {
 pub struct Gone { pub item: keymonk.store.Shortcut, pub at: u64 }
 
 pub struct App {
+    /// Whether macOS draws the switches, those now on the page, and the object that hears them pressed.
+    pub native: bool = false
+    pub switches: keymonk.mac.Switches = keymonk.mac.Switches {}
+    pub helper: Option<keymonk.mac.Obj> = .None
     pub set: keymonk.store.Settings
     pub news: keymonk.updates.News = keymonk.updates.News {}
     pub items: Vec<keymonk.store.Shortcut> = []

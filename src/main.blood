@@ -159,6 +159,8 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
 
     let host = sh.host_handle()
     desk.bar = keymonk.mac.menu_bar(host)
+    a.helper = desk.bar.helper
+    a.native = a.helper.is_some()
     keymonk.mac.show_icon(desk.bar, a.set.menu_bar)
     let heard = keymonk.mac.listen(host)
     a.system = keymonk.mac.system_keys()
@@ -337,9 +339,10 @@ priv fn stop(move desk: Desk) needs { std.sys.Process } {
     keymonk.updates.Updater.close(move up)
 }
 
-priv fn draw_main(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost } {
+priv fn draw_main(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost, keymonk.mac.Objc } {
     if a.dirty { scene.invalidate() }
     let kind = scene.step_host_with(a, mut sh, draw)
+    place_switches(mut a, scene)
     if !(kind is ui.engine.FrameKind.Idle) || sh.has_pending_submit() { let _ = sh.present(mut scene, kind, scene.wants_frame()) }
 }
 
@@ -406,7 +409,7 @@ priv fn refresh_access(mut a: App) needs { keymonk.mac.Press, keymonk.mac.Access
 /// Opens the window, unless Keymonk was started by a login rather than by someone who wants to see it.
 priv fn started(a: App, mut desk: Desk, login: bool) needs { keymonk.mac.Objc } {
     desk.starting = 0
-    if !login && !(a.login == keymonk.mac.Login.On && keymonk.mac.just_logged_in()) { desk.show_window = true }
+    if !login && !(a.login == keymonk.mac.Login.On && keymonk.mac.just_started()) { desk.show_window = true }
 }
 
 // ---- events ----
@@ -431,6 +434,11 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
     if k == keymonk.mac.EV_FRONT_CHANGED { look_in_front(mut a, mut desk); return }
     if k == keymonk.mac.EV_LOOK_CHANGED { desk.look = true; return }
     if k == keymonk.mac.EV_LAUNCHED { if desk.starting > 0 { started(a, mut desk, e.a == 1i32) }; return }
+    if k == keymonk.mac.EV_MENU_PICK && e.a < 0i32 {
+        if a.switch_at((0i32 - e.a).to_u32()) is .Some(s) { update(mut a, s.press) }
+        a.dirty = true
+        return
+    }
     if k == keymonk.mac.EV_MENU_PICK {
         match e.a.to_i64() {
             keymonk.mac.TAG_SETTINGS => desk.show_window = true,

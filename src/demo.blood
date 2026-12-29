@@ -157,7 +157,7 @@ pub fn demo(view: str) -> App {
         "review" => a.page = .Review,
         "perm" => a.page = .Permissions,
         "settings" => a.page = .Settings,
-        "terminals" => { a.page = .Settings; a.set.terminal = "Rex"; for (n, id) in [("Terminal", "com.apple.Terminal"), ("iTerm", "com.googlecode.iterm2"), ("Rex", "")] { a.apps.push(AppEntry { name: n.clone(), id: id.clone(), path: "/Applications/$n.app" }) } }
+        "terminals" => { a.page = .Settings; a.set.terminal = "Rex"; for (n, id) in [("Terminal", "com.apple.Terminal"), ("Ghostty", "com.mitchellh.ghostty"), ("iTerm", "com.googlecode.iterm2"), ("Rex", "")] { a.apps.push(AppEntry { name: n.clone(), id: id.clone(), path: "/Applications/$n.app" }) } }
         "search" => a.query = "chrome",
         "nothing" => a.query = "zebra crossing",
         "broken" => a.broken = "line 14: expected `=` after key `keys`",

@@ -158,7 +158,7 @@ priv fn do_form(a: App, t: Theme, mut v: ui.View<Msg>, w: f32) {
         }
         if a.step.is_some() && act.kind.lingers() {
             panel(t, mut v, "waits") { mut v =>
-                set_row(t, mut v, "row", "Wait until it's done", if act.no_wait { "The next step starts right away. Good for a server that keeps running." } else { "The next step starts once this has finished without an error." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", "Wait until it's done", !act.no_wait, Msg.StepWait) }
+                set_row(t, mut v, "row", "Wait until it's done", if act.no_wait { "The next step starts right away. Good for a server that keeps running." } else { "The next step starts once this has finished without an error." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", SW_WAIT, "Wait until it's done", !act.no_wait, Msg.StepWait) }
             }
         }
         let p = act.problem()
@@ -487,7 +487,7 @@ priv fn windows_page(a: App, t: Theme, mut v: ui.View<Msg>) {
     head(a, t, mut v, "Windows", false, if a.set.moves_changed() { 130.0 } else { 0.0 }) { mut v => if a.set.moves_changed() { button(t, mut v, "usual", "Use the usual keys", "", Look.Plain, Msg.UsualMoves) } }
     body(a, mut v, "windows", 620.0, 16.0) { mut v, w =>
         panel(t, mut v, "switch") { mut v =>
-            set_row(t, mut v, "on", "Move windows with the keyboard", if on { "These keys move the window in front." } else { "Off. The keys below do nothing, and other apps can use them." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", "Move windows with the keyboard", on, Msg.Windows) }
+            set_row(t, mut v, "on", "Move windows with the keyboard", if on { "These keys move the window in front." } else { "Off. The keys below do nothing, and other apps can use them." }, w - 2.0, 40.0) { mut v => toggle(t, mut v, "s", SW_WINDOWS, "Move windows with the keyboard", on, Msg.Windows) }
             if on {
                 hairline(t, mut v, "l")
                 let g = a.moves_group()
@@ -735,7 +735,7 @@ priv fn group_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             icon_grid(t, mut v, g.icon, w)
         }
         panel(t, mut v, "stay") { mut v =>
-            set_row(t, mut v, "s", "Keep the panel open", "Press several keys in a row, like volume up five times. Esc closes it. Keys that open an app or type for you still close it.", w - 2.0, 40.0) { mut v => toggle(t, mut v, "t", "Keep the panel open", g.stay, Msg.GroupStay) }
+            set_row(t, mut v, "s", "Keep the panel open", "Press several keys in a row, like volume up five times. Esc closes it. Keys that open an app or type for you still close it.", w - 2.0, 40.0) { mut v => toggle(t, mut v, "t", SW_STAY, "Keep the panel open", g.stay, Msg.GroupStay) }
         }
         v.col("direct", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
             heading(t, mut v, "h", "Open it straight away with")
@@ -855,22 +855,16 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             }
             set_row(t, mut v, "login", "Open at login", about, iw, if a.login == keymonk.mac.Login.NeedsApproval { 170.0 } else { 40.0 }) { mut v =>
                 if a.login == keymonk.mac.Login.NeedsApproval { button(t, mut v, "o", "Open settings", "", Look.Plain, Msg.OpenPane { pane: .Login }) }
-                toggle(t, mut v, "s", "Open at login", on, Msg.Login)
+                toggle(t, mut v, "s", SW_LOGIN, "Open at login", on, Msg.Login)
             }
             hairline(t, mut v, "l1")
-            set_row(t, mut v, "icon", "Show in the menu bar", if a.set.menu_bar { "Click it for a menu. Settings opens this window." } else { "Hidden. Shortcuts still work. Open Keymonk again to get this window." }, iw, 40.0) { mut v => toggle(t, mut v, "s", "Show in the menu bar", a.set.menu_bar, Msg.Icon) }
+            set_row(t, mut v, "icon", "Show in the menu bar", if a.set.menu_bar { "Click it for a menu. Settings opens this window." } else { "Hidden. Shortcuts still work. Open Keymonk again to get this window." }, iw, 40.0) { mut v => toggle(t, mut v, "s", SW_ICON, "Show in the menu bar", a.set.menu_bar, Msg.Icon) }
             hairline(t, mut v, "l2")
             set_row(t, mut v, "look", "Appearance", "", iw, 190.0) { mut v => look_choice(a, t, mut v) }
             let kinds = terminals(a.apps)
             if kinds.len() > 1 {
                 hairline(t, mut v, "l4")
-                let side = std.num.min(iw * 0.6, 78.0 * std.num.min(kinds.len(), 5).to_f32() + 4.0)
-                set_row(t, mut v, "term", "Terminal", "Shows a command that's running.", iw, side) { mut v =>
-                    let names: Vec<str> = []
-                    for x in kinds { if names.len() < 5 { names.push(x.name.clone()) } }
-                    let now = a.terminal()
-                    choice(t, mut v, "terms", names, now, side, { n => Msg.Terminal { name: n.clone() } })
-                }
+                terminal_row(a, t, mut v, kinds, iw)
             }
             hairline(t, mut v, "l3")
             set_row(t, mut v, "pause", "Pause and resume with", if a.rec == Rec.Pause && a.rec_hint { REC_HINT.clone() } else if a.rec == Rec.Pause && !a.rec_note.is_empty() { a.rec_note.clone() } else { "Turns every other shortcut off until you press it again." }, iw, 200.0) { mut v =>
@@ -894,7 +888,7 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
         heading(t, mut v, "h3", "Updates")
         panel(t, mut v, "updates") { mut v =>
             let able = a.news.stage != keymonk.updates.Stage.Unavailable
-            set_row(t, mut v, "auto", "Keep Keymonk up to date", "Checks once a day, and downloads a new version for you. Nothing installs until you say so.", iw, 40.0) { mut v => toggle(t, mut v, "s", "Keep Keymonk up to date", a.set.updates, Msg.Updates) }
+            set_row(t, mut v, "auto", "Keep Keymonk up to date", "Checks once a day, and downloads a new version for you. Nothing installs until you say so.", iw, 40.0) { mut v => toggle(t, mut v, "s", SW_UPDATES, "Keep Keymonk up to date", a.set.updates, Msg.Updates) }
             hairline(t, mut v, "l1")
             let side: f32 = if !able { 0.0 } else if a.news.waiting() { 130.0 } else { 100.0 }
             set_row(t, mut v, "now", "Keymonk $VERSION", update_words(a), iw, side) { mut v =>
@@ -928,6 +922,45 @@ pub fn short_path(p: str, home: str) -> str { if !home.is_empty() && p.starts_wi
 priv fn look_choice(a: App, t: Theme, mut v: ui.View<Msg>) {
     let now = match a.set.look { .System => "Auto", .Light => "Light", .Dark => "Dark" }
     choice(t, mut v, "look", ["Auto", "Light", "Dark"], now, 190.0, { n => Msg.Look { look: match n { "Light" => keymonk.store.Look.Light, "Dark" => keymonk.store.Look.Dark, _ => keymonk.store.Look.System } } })
+}
+
+const TERM_W: f32 = 66.0
+
+/// Every terminal as its icon with its name below, and a ring around the chosen one, the way System
+/// Settings offers light and dark. They go below the words where there's no room beside them.
+priv fn terminal_row(a: App, t: Theme, mut v: ui.View<Msg>, kinds: Vec<Terminal>, w: f32) {
+    let now = a.terminal()
+    let all = kinds.len().to_f32() * TERM_W
+    let about = "Shows a command that's running."
+    if all <= w - 28.0 - 170.0 {
+        set_row(t, mut v, "term", "Terminal", about, w, all) { mut v => v.row("r", ui.Box { w: .Fill }) { mut v => for i in 0..kinds.len() { terminal_pick(t, mut v, i, kinds[i], kinds[i].name == now) } } }
+        return
+    }
+    let each = std.num.max(1u64, ((w - 28.0) / TERM_W).floor().to_u64())
+    v.col("term", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { left: 14.0, right: 14.0, top: 9.0, bottom: 9.0 } }) { mut v =>
+        v.col("t", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            tx(mut v, "n", "Terminal", c(t.text), FONT, ui.FACE_MEDIUM)
+            tx(mut v, "d", about, c(t.dim), 11.0, ui.FACE_REGULAR)
+        }
+        let from: u64 = 0
+        while from < kinds.len() {
+            v.row_at("r", from, ui.Box { w: .Hug }) { mut v => for i in from..std.num.min(from + each, kinds.len()) { terminal_pick(t, mut v, i, kinds[i], kinds[i].name == now) } }
+            from += each
+        }
+    }
+}
+
+priv fn terminal_pick(t: Theme, mut v: ui.View<Msg>, i: u64, x: Terminal, here: bool) {
+    v.col_at("o", i, ui.Box { w: px(TERM_W), align: .Center, gap: 4.0 }) { mut v =>
+        v.on_click(Msg.Terminal { name: x.name.clone() })
+        v.describe_switch(here)
+        let st = v.style(ui.Style { radius: 13.0, border_w: 2.5, border: .Some(if here { c(t.accent) } else { ui.Color.clear() }), hover_bg: .Some(ov(t, 0.05)) })
+        v.row("i", ui.Box { w: px(50.0), h: px(50.0), align: .Center, justify: .Center, style: st }) { mut v =>
+            if std.os.target() is .MacOs { v.icon("p", x.path, ui.Size { w: 40.0, h: 40.0 }, ui.IconSpec { kind: .File, tint: .Native { alpha: 1.0 } }) }
+            else { icon(mut v, "p", "terminal", 24.0, c(t.dim)) }
+        }
+        txf(mut v, "n", x.name, if here { c(t.text) } else { c(t.dim) }, 11.0, if here { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, TERM_W - 4.0)
+    }
 }
 
 /// A row of names of which one is chosen.

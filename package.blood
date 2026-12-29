@@ -26,7 +26,7 @@ Package {
             "NSString", "stringWithUTF8String:", "UTF8String",
             "NSUserDefaults", "standardUserDefaults", "stringForKey:",
             "NSStatusBar", "systemStatusBar", "statusItemWithLength:", "button", "setImage:", "setToolTip:",
-            "setAppearsDisabled:", "setVisible:", "launchDate", "timeIntervalSinceNow", "setMenu:",
+            "setAppearsDisabled:", "setVisible:", "setMenu:",
             "NSApplication", "sharedApplication", "modifierFlags", "NSImage", "imageWithSystemSymbolName:accessibilityDescription:", "setTemplate:", "imageNamed:",
             "NSMenu", "new", "addItem:", "addItemWithTitle:action:keyEquivalent:", "separatorItem", "NSMenuItem",
             "setTarget:", "setHidden:", "setTag:", "tag", "setTitle:",
@@ -41,6 +41,9 @@ Package {
             "setView:", "view", "sidebarWithViewController:", "splitViewItemWithViewController:", "addSplitViewItem:",
             "setMinimumThickness:", "setMaximumThickness:", "setCanCollapse:", "layoutSubtreeIfNeeded", "isKindOfClass:",
             "superview", "convertRect:toView:",
+            // macOS's own switches.
+            "NSSwitch", "setClipsToBounds:", "setControlSize:", "setRefusesFirstResponder:", "sizeToFit", "setAction:", "setState:", "state",
+            "setAccessibilityLabel:", "setAlphaValue:", "addSubview:", "removeFromSuperview",
             // Why macOS opened Keymonk.
             "NSNotificationCenter", "NSAppleEventManager", "sharedAppleEventManager", "currentAppleEvent",
             "paramDescriptorForKeyword:", "enumCodeValue",
@@ -55,7 +58,7 @@ Package {
             "processIdentifier", "mainWindow", "setFrame:display:", "NSScreen", "screens", "visibleFrame",
             "NSNumber", "numberWithBool:", "NSDictionary", "dictionaryWithObject:forKey:",
             // Modifiers held now, and bringing the window to the front.
-            "NSEvent", "NSProcessInfo", "processInfo",
+            "NSEvent", "NSProcessInfo", "processInfo", "systemUptime",
             "frame", "isMiniaturized", "deminiaturize:",
             "orderFrontRegardless", "makeKeyWindow", "activate", "setHasShadow:",
         ]

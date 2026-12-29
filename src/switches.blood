@@ -1,0 +1,53 @@
+/// Which switch is which. On a Mac each one is macOS's own control, placed over the page where Keymonk
+/// left room for it, so this also says what it should show and what pressing it does.
+namespace keymonk
+
+pub const SW_PAUSE: u32 = 1u32
+pub const SW_LOGIN: u32 = 2u32
+pub const SW_ICON: u32 = 3u32
+pub const SW_UPDATES: u32 = 4u32
+pub const SW_WINDOWS: u32 = 5u32
+pub const SW_STAY: u32 = 6u32
+pub const SW_WAIT: u32 = 7u32
+/// From here on, one for each shortcut in the list.
+pub const SW_ROW: u32 = 1000u32
+
+pub struct Switch { pub label: str, pub on: bool, pub muted: bool = false, pub press: Msg }
+
+pub fn App.switch_at(a: App, which: u32) -> Option<Switch> {
+    if which >= SW_ROW {
+        for s in a.items { if s.uid == which - SW_ROW {
+            let state = a.state(s)
+            return .Some(Switch { label: s.title(), on: state != State.Off && state != State.Review, muted: a.paused, press: Msg.Toggle { uid: s.uid } })
+        } }
+        return .None
+    }
+    match which {
+        SW_PAUSE => .Some(Switch { label: "Shortcuts", on: !a.paused, press: Msg.Pause }),
+        SW_LOGIN => .Some(Switch { label: "Open at login", on: a.login == keymonk.mac.Login.On || a.login == keymonk.mac.Login.NeedsApproval, press: Msg.Login }),
+        SW_ICON => .Some(Switch { label: "Show in the menu bar", on: a.set.menu_bar, press: Msg.Icon }),
+        SW_UPDATES => .Some(Switch { label: "Keep Keymonk up to date", on: a.set.updates, press: Msg.Updates }),
+        SW_WINDOWS => .Some(Switch { label: "Move windows with the keyboard", on: a.set.windows, press: Msg.Windows }),
+        SW_STAY => .Some(Switch { label: "Keep the panel open", on: a.group.stay, press: Msg.GroupStay }),
+        SW_WAIT => .Some(Switch { label: "Wait until it's done", on: !a.draft.action.no_wait, press: Msg.StepWait }),
+        _ => .None,
+    }
+}
+
+/// The part of the window a switch can be seen in: all of it, unless it's on a page that scrolls.
+priv fn seen_in(p: ui.engine.SurfacePlacement, w: f32, h: f32) -> ui.Rect {
+    if ui.engine.is_no_clip(p.clip) { ui.Rect { x: 0.0, y: 0.0, w, h } } else { p.clip }
+}
+
+/// Puts macOS's switches where the page that was just drawn has room for them.
+priv fn place_switches(mut a: App, scene: ui.Scene<Msg>) needs { keymonk.mac.Objc } {
+    if !a.native { return }
+    let want: Vec<keymonk.mac.Spec> = []
+    for p in scene.surfaces() {
+        if !p.visible { continue }
+        let .Some(s) = a.switch_at(p.slot_id) else { continue }
+        let seen = seen_in(p, a.w, a.h)
+        want.push(keymonk.mac.Spec { which: p.slot_id, label: s.label, on: s.on, muted: s.muted, x: p.rect.x, y: p.rect.y, w: p.rect.w, h: p.rect.h, cx: seen.x, cy: seen.y, cw: seen.w, ch: seen.h })
+    }
+    a.switches.place("Keymonk", a.helper, want)
+}

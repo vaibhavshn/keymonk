@@ -66,6 +66,7 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 | `src/main.blood` | The windows and the main loop |
 | `src/kit.blood`, `src/draw.blood`, `src/pages.blood` | The controls, pages and panels |
 | `src/icons.blood`, `src/theme.blood` | The icons and colours |
+| `src/switches.blood` | Which switch is which, for the ones macOS draws |
 | `src/live.blood`, `src/demo.blood` | Drawing during a resize, and made-up states for screenshots and tests |
 | `tools/make-icon.py`, `tools/make-icons.py` | The app icon, and the Lucide icons as strokes |
 

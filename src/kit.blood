@@ -156,11 +156,17 @@ priv fn icon_button(t: Theme, mut v: ui.View<Msg>, key: str, label: str, glyph: 
     }
 }
 
-/// A switch, 18 points tall.
-priv fn toggle(t: Theme, mut v: ui.View<Msg>, key: str, label: str, on: bool, msg: Msg) { switch(t, mut v, key, label, on, 18.0, false, msg) }
+/// The room for macOS's small switch, which is a little narrower before macOS 26.
+pub const SWITCH_W: f32 = 38.0
+pub const SWITCH_H: f32 = 20.0
 
-/// The switch at any height; lists use 14, and mute it while everything is paused.
-priv fn switch(t: Theme, mut v: ui.View<Msg>, key: str, label: str, on: bool, h: f32, muted: bool, msg: Msg) {
+/// A switch, 18 points tall.
+priv fn toggle(t: Theme, mut v: ui.View<Msg>, key: str, which: u32, label: str, on: bool, msg: Msg) { switch(t, mut v, key, which, label, on, 18.0, false, msg) }
+
+/// The switch at any height; lists use 14, and mute it while everything is paused. On a Mac this only
+/// keeps a place for macOS's own switch, which `which` tells apart from the others.
+priv fn switch(t: Theme, mut v: ui.View<Msg>, key: str, which: u32, label: str, on: bool, h: f32, muted: bool, msg: Msg) {
+    if t.native { v.surface(key, which, px(SWITCH_W), px(SWITCH_H)); return }
     let w = (h * 1.7).round()
     v.stack(key, ui.Box { w: px(w), h: px(h) }) { mut v =>
         let x = v.spring("x", if on { 1.0 } else { 0.0 }, ui.motion.SNAP)

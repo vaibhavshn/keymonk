@@ -11,7 +11,7 @@ pub extern service Live {
 }
 
 @c_fn("keymonk_live_cb")
-pub fn keymonk_live_cb(host: u64, ev: ui.engine.HostEvent, box_id: u64) -> u64 needs { ui.WindowHost } {
+pub fn keymonk_live_cb(host: u64, ev: ui.engine.HostEvent, box_id: u64) -> u64 needs { ui.WindowHost, keymonk.mac.Objc } {
     if box_id == 0u64 || host == 0u64 { return 0u64 }
     if ev.kind != ui.engine.EV_RESIZE && ev.kind != ui.engine.EV_TICK { return 0u64 }
     let parked: Vec<Parked> = std.hot.box_take<Vec<Parked>>(box_id)
@@ -21,7 +21,7 @@ pub fn keymonk_live_cb(host: u64, ev: ui.engine.HostEvent, box_id: u64) -> u64 n
     drew
 }
 
-priv fn live_frame(mut p: Parked, ev: ui.engine.HostEvent) -> u64 needs { ui.WindowHost } {
+priv fn live_frame(mut p: Parked, ev: ui.engine.HostEvent) -> u64 needs { ui.WindowHost, keymonk.mac.Objc } {
     if ev.kind == ui.engine.EV_RESIZE {
         let w = ev.a.to_f32() / 16.0
         let h = ev.b.to_f32() / 16.0
@@ -32,6 +32,7 @@ priv fn live_frame(mut p: Parked, ev: ui.engine.HostEvent) -> u64 needs { ui.Win
     }
     p.scene.invalidate()
     let kind = p.scene.step_host_with(p.a, mut p.sh, draw)
+    place_switches(mut p.a, p.scene)
     let _ = p.sh.present(mut p.scene, kind, false)
     p.a.dirty = true
     1u64
