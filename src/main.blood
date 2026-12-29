@@ -65,6 +65,8 @@ pub struct Desk {
     pub look: bool = true
     pub focus: str = ""
     pub show_window: bool = false
+    /// Until when to wait for macOS to say why Keymonk was opened; 0 once that's settled.
+    pub starting: u64 = 0
     pub copy: Option<str> = .None
     pub up: keymonk.updates.Updater
     /// The glass behind the sidebar, from macOS 26 on.
@@ -138,7 +140,6 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     }
 
     a.dark = if a.set.look == keymonk.store.Look.System { keymonk.mac.is_dark() } else { a.set.look == keymonk.store.Look.Dark }
-    let quiet = !first && a.review_count() == 0 && a.broken.is_empty() && keymonk.mac.just_logged_in()
     let look = if a.dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let sh = ui.Window.open(a.w, a.h, "Keymonk", look, ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true, min_w_pt: 680.0, min_h_pt: 460.0 })
     if !sh.is_open() { std.sys.Stdio.eprintln("keymonk: the window could not be opened"); stop(move desk); return 2 }
@@ -167,7 +168,9 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     a.apps_read = true
     add_used(mut a)
     refresh_state(mut a)
-    if quiet { let _ = sh.set_dock_icon_visible(false) } else { desk.show_window = true }
+    // At login Keymonk starts without its window. macOS says in a moment whether this is one.
+    let _ = sh.set_dock_icon_visible(false)
+    if first || !keymonk.mac.in_bundle() { desk.show_window = true } else { desk.starting = a.now + 1_500_000_000u64 }
     if desk.up.settle(VERSION) { a.say("Keymonk is now version $VERSION.", false) }
 
     let ev: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(64, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 })
@@ -181,7 +184,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     while !a.quit {
         // Nothing to animate or wait for means Keymonk sleeps until macOS has something for it.
         let moving = desk.shown && scene.wants_frame()
-        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.waiting.on || desk.paste.on || desk.chain.on || desk.names.busy() || desk.front_until > 0 { 40 } else if desk.hud || !a.toast.is_empty() || a.can_undo() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
+        let wait: u64 = if a.dirty || desk.sheet { 0 } else if moving { 8 } else if desk.starting > 0 || desk.waiting.on || desk.paste.on || desk.chain.on || desk.names.busy() || desk.front_until > 0 { 40 } else if desk.hud || !a.toast.is_empty() || a.can_undo() { std.num.min(120, nap(desk.jobs, a.now)) } else { nap(desk.jobs, a.now) }
         let parked: Vec<Parked> = std.hot.box_take<Vec<Parked>>(live_box)
         parked.clear()
         parked.push(Parked { a: move a, scene: move scene, sh: move sh })
@@ -248,8 +251,10 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         if a.rec != Rec.Off && !scene.focused().is_none() { update(mut a, Msg.Record { rec: .Off }) }
         recorder_waits(mut a)
         if a.held && a.now > a.held_since + 2_000_000_000u64 { let_go_of_keys(mut a) }
+        if desk.starting > 0 && a.now > desk.starting { started(a, mut desk, false) }
         if desk.show_window {
             desk.show_window = false
+            desk.starting = 0
             let _ = sh.set_dock_icon_visible(true)
             sh.set_visible(true)
             desk.shown = true
@@ -398,6 +403,12 @@ priv fn refresh_access(mut a: App) needs { keymonk.mac.Press, keymonk.mac.Access
     a.may_press = p
 }
 
+/// Opens the window, unless Keymonk was started by a login rather than by someone who wants to see it.
+priv fn started(a: App, mut desk: Desk, login: bool) needs { keymonk.mac.Objc } {
+    desk.starting = 0
+    if !login && !(a.login == keymonk.mac.Login.On && keymonk.mac.just_logged_in()) { desk.show_window = true }
+}
+
 // ---- events ----
 
 priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: ui.Window, mut scene: ui.Scene<Msg>, mut ime: buf<u8>) needs { keymonk.mac.Carbon, ui.WindowHost, keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
@@ -419,6 +430,7 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
     if k == keymonk.mac.EV_KEY_FIRED { look_in_front(mut a, mut desk); if e.a > 0i32 { fired(mut a, e.a.to_u32()) }; return }
     if k == keymonk.mac.EV_FRONT_CHANGED { look_in_front(mut a, mut desk); return }
     if k == keymonk.mac.EV_LOOK_CHANGED { desk.look = true; return }
+    if k == keymonk.mac.EV_LAUNCHED { if desk.starting > 0 { started(a, mut desk, e.a == 1i32) }; return }
     if k == keymonk.mac.EV_MENU_PICK {
         match e.a.to_i64() {
             keymonk.mac.TAG_SETTINGS => desk.show_window = true,

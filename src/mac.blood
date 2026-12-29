@@ -205,6 +205,13 @@ pub extern service Objc {
     @target(os = "macos") @objc("notificationCenter") fn ws_notes(ws: Obj) -> Option<Obj>
     @target(os = "macos") @objc("addObserver:selector:name:object:") fn observe(center: Obj, who: Obj, call: Sel, name: Obj, from: u64)
 
+    @target(os = "macos") @objc_class("NSNotificationCenter") fn own_notes_class() -> Obj
+    @target(os = "macos") @objc_class("NSAppleEventManager") fn asked_class() -> Obj
+    @target(os = "macos") @objc("sharedAppleEventManager") fn asked(cls: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("currentAppleEvent") fn asked_now(all: Obj) -> Option<Obj>
+    @target(os = "macos") @objc("paramDescriptorForKeyword:") fn asked_part(ev: Obj, name: u32) -> Option<Obj>
+    @target(os = "macos") @objc("enumCodeValue") fn asked_code(part: Obj) -> u32
+
     @target(os = "macos") @objc("windows") fn windows(app: Obj) -> Option<Obj>
     @target(os = "macos") @objc("title") fn title(window: Obj) -> Option<Obj>
     @target(os = "macos") @objc("contentView") fn content(window: Obj) -> Option<Obj>
@@ -267,12 +274,13 @@ pub extern service Objc {
     @target(os = "macos") @objc("status") fn login_status(item: Obj) -> i64
 }
 
-/// The addresses of the four functions macOS calls back.
+/// The addresses of the five functions macOS calls back.
 pub extern service Callbacks {
     @c_symbol("keymonk_on_key") fn on_key() -> std.ffi.CFn<fn(u64, u64, u64) -> i32>
     @c_symbol("keymonk_on_menu") fn on_menu() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("keymonk_on_note") fn on_note() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
     @c_symbol("keymonk_on_front") fn on_front() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
+    @c_symbol("keymonk_on_launch") fn on_launch() -> std.ffi.CFn<fn(u64, u64, u64) -> ()>
 }
 
 /// Events Keymonk's callbacks put in the main window's queue; far from Blood's own numbers.
@@ -280,6 +288,8 @@ pub const EV_KEY_FIRED: u32 = 4001u32
 pub const EV_MENU_PICK: u32 = 4002u32
 pub const EV_LOOK_CHANGED: u32 = 4003u32
 pub const EV_FRONT_CHANGED: u32 = 4004u32
+/// Keymonk has started: 1 when macOS opened it at login, 0 when a person did.
+pub const EV_LAUNCHED: u32 = 4005u32
 
 const SIGNATURE: u32 = 0x4B4D4E4Bu32       // 'KMNK'
 const NOT_HANDLED: i32 = -9874i32
@@ -321,6 +331,21 @@ pub fn keymonk_on_note(this: u64, _cmd: u64, _note: u64) needs { Objc, ui.Window
 pub fn keymonk_on_front(this: u64, _cmd: u64, _note: u64) needs { Objc, ui.WindowHost } {
     if std.os.target() is .MacOs {
         let _ = ui.WindowHost.post_event(host_of(this), EV_FRONT_CHANGED.to_u64(), 0u64, 0i64, 0i64)
+    }
+}
+
+/// macOS has finished starting Keymonk. The event it's handling right then says why it did.
+@c_fn("keymonk_on_launch")
+pub fn keymonk_on_launch(this: u64, _cmd: u64, _note: u64) needs { Objc, ui.WindowHost } {
+    if std.os.target() is .MacOs {
+        let pool = Objc.pool_push()
+        defer Objc.pool_pop(pool)
+        let login = false
+        if Objc.asked(Objc.asked_class()) is .Some(all) { if Objc.asked_now(all) is .Some(ev) {
+            // 'prdt' holds the reason, and 'lgit' means it's a login item.
+            if Objc.asked_part(ev, 0x70726474u32) is .Some(why) { login = Objc.asked_code(why) == 0x6C676974u32 }
+        } }
+        let _ = ui.WindowHost.post_event(host_of(this), EV_LAUNCHED.to_u64(), 0u64, if login { 1i64 } else { 0i64 }, 0i64)
     }
 }
 
@@ -489,6 +514,8 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         let _ = Objc.add_method(cls, note, Callbacks.on_note(), std.ffi.cstr_static("v@:@"))
         let front = Objc.sel(std.ffi.cstr_static("keymonkFront:"))
         let _ = Objc.add_method(cls, front, Callbacks.on_front(), std.ffi.cstr_static("v@:@"))
+        let launch = Objc.sel(std.ffi.cstr_static("keymonkLaunch:"))
+        let _ = Objc.add_method(cls, launch, Callbacks.on_launch(), std.ffi.cstr_static("v@:@"))
         let _ = Objc.add_ivar(cls, std.ffi.cstr_static("host"), 8u64, 3u8, std.ffi.cstr_static("Q"))
         Objc.finish_class(cls)
         // `new` hands over ownership, so the helper lives as long as Keymonk does.
@@ -496,6 +523,9 @@ pub fn menu_bar(host: u64) -> Bar needs { Objc, Callbacks } {
         Objc.set_ivar(helper, Objc.ivar(cls, std.ffi.cstr_static("host")), host)
         if Objc.notes(Objc.notes_class()) is .Some(center) {
             if ns("AppleInterfaceThemeChangedNotification") is .Some(name) { Objc.observe(center, helper, note, name, 0u64) }
+        }
+        if Objc.notes(Objc.own_notes_class()) is .Some(center) {
+            if ns("NSApplicationDidFinishLaunchingNotification") is .Some(name) { Objc.observe(center, helper, launch, name, 0u64) }
         }
         if Objc.workspace(Objc.workspace_class()) is .Some(ws) { if Objc.ws_notes(ws) is .Some(center) {
             if ns("NSWorkspaceDidActivateApplicationNotification") is .Some(name) { Objc.observe(center, helper, front, name, 0u64) }
@@ -832,8 +862,8 @@ pub fn set_login(on: bool) -> bool needs { Objc } {
     false
 }
 
-/// Whether the person logged in within the last minute, going by when the Finder started.
-/// Keymonk then starts quietly instead of opening its window.
+/// Whether the person logged in within the last three minutes, going by when the Finder started. For when
+/// macOS doesn't say why it opened Keymonk, as when it opens again what was open before a restart.
 pub fn just_logged_in() -> bool needs { Objc } {
     if std.os.target() is .MacOs {
         let pool = Objc.pool_push()
@@ -843,7 +873,7 @@ pub fn just_logged_in() -> bool needs { Objc } {
         if Objc.count(list) == 0 { return false }
         let .Some(app) = Objc.at(list, 0u64) else { return false }
         let .Some(d) = Objc.launch_date(app) else { return false }
-        return Objc.since_now(d) > -60.0
+        return Objc.since_now(d) > -180.0
     }
     false
 }

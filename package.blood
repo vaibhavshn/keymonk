@@ -18,7 +18,7 @@ Package {
             "objc_*", "sel_registerName", "class_addMethod", "class_addIvar",
             "class_getInstanceVariable", "object_setIvar", "object_getIvar",
             // Keymonk's own callbacks.
-            "keymonk_on_key", "keymonk_on_menu", "keymonk_on_note", "keymonk_on_front", "keymonk_live_cb",
+            "keymonk_on_key", "keymonk_on_menu", "keymonk_on_note", "keymonk_on_front", "keymonk_on_launch", "keymonk_live_cb",
             // Classes and selectors.
             "NSWorkspace", "sharedWorkspace", "notificationCenter", "frontmostApplication", "bundleIdentifier", "hide",
             "terminate", "NSRunningApplication", "runningApplicationsWithBundleIdentifier:", "count", "objectAtIndex:",
@@ -41,6 +41,9 @@ Package {
             "setView:", "view", "sidebarWithViewController:", "splitViewItemWithViewController:", "addSplitViewItem:",
             "setMinimumThickness:", "setMaximumThickness:", "setCanCollapse:", "layoutSubtreeIfNeeded", "isKindOfClass:",
             "superview", "convertRect:toView:",
+            // Why macOS opened Keymonk.
+            "NSNotificationCenter", "NSAppleEventManager", "sharedAppleEventManager", "currentAppleEvent",
+            "paramDescriptorForKeyword:", "enumCodeValue",
             // What's running, in the menu.
             "removeItem:", "insertItem:atIndex:", "sectionHeaderWithTitle:", "setSubmenu:",
             // The clipboard, kept while a snippet is pasted.
