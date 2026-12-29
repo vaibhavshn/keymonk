@@ -215,7 +215,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
             last_look = a.now
             notice_edits(mut a, mut desk)
             read_scripts(mut a, false)
-            if desk.shown { refresh_state(mut a) }
+            if desk.shown { refresh_access(mut a) }
             trim_output(desk.jobs)
             if a.now - last_tidy > 60_000_000_000u64 { last_tidy = a.now; tidy_output(output_dir(home), desk.jobs, false) }
             if desk.shown && a.page == Page.Running { read_lines(mut a, desk); a.dirty = true }
@@ -381,13 +381,20 @@ priv fn set_look(mut a: App, desk: Desk, mut sh: ui.Window, mut sheet: ui.Window
     if desk.glass is .Some(g) { g.over(theme(a).main) }
 }
 
+/// Everything macOS decides about Keymonk. Starting at login is answered by the part of macOS that starts
+/// programs, so it's asked when Keymonk's window comes to the front, never over and over.
 priv fn refresh_state(mut a: App) needs { keymonk.mac.Objc, keymonk.mac.Press, keymonk.mac.Access } {
     let l = keymonk.mac.login()
+    if l != a.login { a.login = l; a.dirty = true }
+    refresh_access(mut a)
+}
+
+/// What Keymonk may do in other apps, which can change while its window is open.
+priv fn refresh_access(mut a: App) needs { keymonk.mac.Press, keymonk.mac.Access } {
     let p = keymonk.mac.may_press()
     let m = keymonk.mac.may_move()
-    if l != a.login || p != a.may_press || m != a.may_move { a.dirty = true }
+    if p != a.may_press || m != a.may_move { a.dirty = true }
     a.may_move = m
-    a.login = l
     a.may_press = p
 }
 
