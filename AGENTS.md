@@ -19,7 +19,7 @@ no web view.
 - `assets/`: icons and `Info.plist`
 - `tools/`: scripts to build the app, draw the icons and make releases
 - `docs/`: the two guides above, and the README's pictures
-- `site/`: the website, plain HTML, CSS and JavaScript, served by Cloudflare Workers
+- `site/`: the website, plain HTML, CSS and JavaScript, served by Cloudflare Workers. `worker.js` takes the usage stats.
 - `.github/workflows/`: `check.yml` tests pull requests, `release.yml` makes releases
 
 ## Commands
@@ -29,6 +29,7 @@ blood pkg fetch                # once, before the first build
 blood check                    # types only, the quickest check
 blood test                     # every test
 blood test src/store_tests.blood
+node --test site/worker.test.mjs
 tools/make-app.sh              # build/Keymonk.app, on a Mac only
 blood build keymonk.main --target macos-arm64 --emit ir -o /tmp/mac.ll   # compiles the Mac code anywhere
 keymonk --screenshot out.png --view list-light                           # draws a page without a window
@@ -47,6 +48,8 @@ standard library, and `share/skill/` in the folder you unpacked has every signat
   free of side effects, so it can be tested.
 - State changes go through the messages in `src/model.blood`. The drawing code only reads the state.
 - Keymonk never watches what someone types. Don't add anything that reads all key presses.
+- The usage stats are anonymous. Don't add an ID or anything about a person, and don't read or log addresses in
+  `site/worker.js`. A change to what's sent also changes `docs/how-it-works.md`.
 - Commands, Apple Shortcuts, key presses, files and links that don't start with `http` need the person's OK
   before they run. Keep that check when you add an action.
 - A new action or setting also needs a line in `docs/shortcuts-file.md`, and in the README if people will look
@@ -66,7 +69,7 @@ standard library, and `share/skill/` in the folder you unpacked has every signat
 
 ## The site
 
-Open `site/index.html` in a browser, or run `wrangler dev` in `site/` and visit `/keymonk/`. Use relative links
+Open `site/index.html` in a browser, or run `wrangler dev --local` in `site/` and visit `/keymonk/`. Use relative links
 for local files. The public address, `https://vaibhavshinde.com/keymonk/`, is in the tags at the top of
 `index.html`. Give a font a new file name when you change it, because `site/_headers` lets browsers keep
 fonts for a year.

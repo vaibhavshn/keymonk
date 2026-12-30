@@ -1,0 +1,156 @@
+/// The anonymous count of how many people use Keymonk: on a day someone uses it, Keymonk tells its
+/// website once that it was used. There's no ID in what it sends, and nothing about the person, their
+/// Mac's name, their apps or their shortcuts. site/worker.js is the other end.
+///
+/// Which week and month it was last counted in is worked out here and kept in a small file on the Mac,
+/// so that the website can add people up without telling them apart.
+namespace keymonk.usage
+
+pub const ADDRESS: str = "https://vaibhavshinde.com/keymonk/api/ping"
+const SECOND: u64 = 1_000_000_000u64
+const HOUR: u64 = 3_600_000_000_000u64
+
+/// How far the note about counting has got. Nothing is sent before it was on screen.
+@derive(Copy, Eq)
+pub enum Told { No, Shown, Answered }
+
+/// What the file on the Mac remembers. Days are numbered from 1 January 1970, in UTC.
+@derive(Copy, Eq)
+pub struct Memory {
+    /// The day Keymonk was first opened; 0 when it was here before it kept count.
+    pub since: u64 = 0
+    /// The last day that was counted; 0 for none.
+    pub last: u64 = 0
+    pub told: Told = .No
+}
+
+pub fn remember(text: str) -> Memory {
+    let m = Memory {}
+    for l in text.lines() {
+        let p = l.trim().split(" ")
+        if p.len() != 2 { continue }
+        let n = std.num.parse_u64(p[1]) ?? 0
+        match p[0] { "since" => m.since = n, "last" => m.last = n, "told" => m.told = if n == 0 { Told.No } else if n == 1 { Told.Shown } else { Told.Answered }, _ => {} }
+    }
+    m
+}
+
+pub fn Memory.text(m: Memory) -> str {
+    let told: u64 = match m.told { .No => 0, .Shown => 1, .Answered => 2 }
+    "since ${m.since}\nlast ${m.last}\ntold $told\n"
+}
+
+pub fn day_of(wall_ns: i64) -> u64 { if wall_ns <= 0i64 { 0 } else { wall_ns.to_u64() / 86_400_000_000_000u64 } }
+
+/// Weeks start on Monday. Day 0 was a Thursday.
+pub fn week_of(day: u64) -> u64 { (day + 3) / 7 }
+
+/// Months counted from March of the year 0, which puts the leap day at the end of a year.
+pub fn month_of(day: u64) -> u64 {
+    let z = day + 719_468
+    let era = z / 146_097
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    (yoe + era * 400) * 12 + (5 * doy + 2) / 153
+}
+
+/// How long Keymonk has been on this Mac, in four rough steps.
+pub fn age(since: u64, day: u64) -> str {
+    if since == 0 || day < since { return "older" }
+    let n = day - since
+    if n == 0 { "new" } else if n < 7 { "week" } else if n < 30 { "month" } else { "older" }
+}
+
+/// Everything that's sent.
+pub fn message(m: Memory, day: u64, version: str, macos: u64) -> str {
+    let week = m.last == 0 || week_of(m.last) != week_of(day)
+    let month = m.last == 0 || month_of(m.last) != month_of(day)
+    "{\"version\":\"$version\",\"macos\":$macos,\"age\":\"${age(m.since, day)}\",\"week\":$week,\"month\":$month}"
+}
+
+/// "27" out of macOS's own version file, or 0.
+pub fn macos_in(plist: str) -> u64 {
+    let parts = plist.split("<key>ProductVersion</key>")
+    if parts.len() != 2 { return 0 }
+    let rest = parts[1].split("<string>")
+    if rest.len() < 2 { return 0 }
+    std.num.parse_u64(rest[1].split(".")[0].split("<")[0].trim()) ?? 0
+}
+
+pub struct Counter {
+    priv address: str
+    priv protocol: str
+    priv file: str
+    /// Off outside an installed Keymonk.app, such as in a build folder.
+    priv able: bool
+    pub memory: Memory
+    priv macos: u64
+    /// The last day Keymonk was used.
+    priv used: u64 = 0
+    /// The day being counted right now, or 0.
+    priv sending: u64 = 0
+    priv jobs: Vec<keymonk.Job> = []
+    priv next_at: u64 = 0
+}
+
+/// `fresh` says Keymonk has never been on this Mac before.
+pub fn counter(address: str, protocol: str, file: str, able: bool, fresh: bool, macos: u64, day: u64) -> Counter needs { std.sys.Fs } {
+    let before: Option<str> = try std.sys.Fs.read_text(file)
+    let c = Counter { address: address.clone(), protocol: protocol.clone(), file: file.clone(), able, macos, memory: match before { .Some(t) => remember(t), .None => Memory { since: if fresh { day } else { 0 } } } }
+    if before.is_none() && able { c.keep() }
+    c
+}
+
+priv fn Counter.keep(c: Counter) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.make_dir_all(std.path.parent(c.file) ?? ".")
+    let _ = keymonk.store.write_private(c.file, c.memory.text())
+}
+
+pub fn Counter.able(c: Counter) -> bool { c.able }
+
+/// Whether the note about counting still has to be shown or answered.
+pub fn Counter.asks(c: Counter) -> bool { c.able && c.memory.told != Told.Answered }
+
+/// The note was on screen, or someone answered it. After it first shows there's time to say no.
+pub fn Counter.tell(mut c: Counter, told: Told, now: u64) needs { std.sys.Fs } {
+    if !c.able || c.memory.told == told || c.memory.told == Told.Answered { return }
+    if told == Told.Shown { c.next_at = now + 600 * SECOND }
+    if told == Told.Answered { c.next_at = now + 5 * SECOND }
+    c.memory.told = told
+    c.keep()
+}
+
+/// Someone ran a shortcut or opened the window.
+pub fn Counter.use_on(mut c: Counter, day: u64, now: u64) {
+    if c.used == day { return }
+    c.used = day
+    // A moment later, so it never gets in the way of what they asked for.
+    c.next_at = std.num.max(c.next_at, now + 10 * SECOND)
+}
+
+pub fn Counter.due(c: Counter, now: u64, day: u64, on: bool) -> bool {
+    on && c.able && c.macos > 0 && c.memory.told != Told.No && c.sending == 0 && c.used == day && c.memory.last != day && now >= c.next_at
+}
+
+/// Sends today's count when it's due, and notes it once it has arrived. Without a connection it tries
+/// again an hour later, for as long as it's still that day.
+pub fn Counter.tick(mut c: Counter, now: u64, day: u64, on: bool, version: str, mut rx: std.bytes.Bytes) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if c.sending > 0 {
+        let said = keymonk.collect(mut c.jobs, mut rx)
+        if !c.jobs.is_empty() { return }
+        if said.is_empty() { c.memory.last = c.sending; c.keep() } else { c.next_at = now + HOUR }
+        c.sending = 0
+        return
+    }
+    if !c.due(now, day, on) { return }
+    c.sending = day
+    let args: Vec<str> = ["-q", "-fsS", "--proto", c.protocol.clone(), "--connect-timeout", "15", "--max-time", "20", "-A", "Keymonk", "-H", "Content-Type: application/json", "--data-raw", message(c.memory, day, version, c.macos), "-o", "/dev/null", "--", c.address.clone()]
+    let why = keymonk.start(mut c.jobs, keymonk.actions.Step.Run { program: "/usr/bin/curl", args, folder: "", label: "", controls: "" }, false)
+    if !why.is_empty() { c.sending = 0; c.next_at = now + HOUR }
+}
+
+pub fn Counter.close(move c: Counter) needs { std.sys.Process } {
+    let Counter { jobs, .. } = move c
+    keymonk.let_go(move jobs)
+}

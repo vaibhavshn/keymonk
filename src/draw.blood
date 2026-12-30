@@ -91,7 +91,7 @@ priv fn sidebar(a: App, page: Theme, mut v: ui.View<Msg>) {
             side_item(a, t, mut v, "perm", "lock", "Permissions", .Permissions, 0, false)
             side_item(a, t, mut v, "set", "settings", "Settings", .Settings, 0, false)
             v.spacer("fill", .Fill, .Fill)
-            if a.news.waiting() && !a.news.later { update_note(a, t, mut v) }
+            if a.news.waiting() && !a.news.later { update_note(a, t, mut v) } else if a.tells_usage() { usage_note(a, t, mut v) }
             pause_row(a, t, mut v)
         }
         if !float { v.rect("edge", ui.Box { w: px(1.0), h: .Fill, style: edge }) }
@@ -114,6 +114,26 @@ priv fn side_item(a: App, t: Theme, mut v: ui.View<Msg>, key: str, glyph: str, n
         v.spacer("s", .Fill, px(1.0))
         if count > 0 { tx(mut v, "n", "$count", c(if loud { t.warn } else { t.faint }), 11.0, ui.FACE_MEDIUM) }
     }
+}
+
+/// Whether the note about the anonymous count is what the sidebar shows. An update goes first.
+pub fn App.tells_usage(a: App) -> bool { a.asks_usage && a.set.usage && !(a.news.waiting() && !a.news.later) && side_w(a) > 0.0 }
+
+/// Says that Keymonk counts how many people use it, before it does.
+priv fn usage_note(a: App, t: Theme, mut v: ui.View<Msg>) {
+    let st = v.style(if a.glass { ui.Style { bg: .Some(ov(t, 0.05)), radius: 8.0 } } else { ui.Style { bg: .Some(if t.dark { c(t.raised) } else { c(t.main) }), radius: 8.0, border_w: 1.0, border: .Some(c(t.border)) } })
+    let w = side_in(a) - 41.0
+    v.col("usage", ui.Box { w: .Fill, gap: 8.0, style: st, pad: ui.Insets { left: 10.0, right: 10.0, top: 9.0, bottom: 10.0 } }) { mut v =>
+        v.col("w", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            tx(mut v, "t", "Anonymous stats", c(t.text), 11.5, ui.FACE_MEDIUM)
+            para(mut v, "d", "Keymonk counts how many people use it each day. Nothing about you or your shortcuts is sent.", c(t.dim), 11.0, ui.FACE_REGULAR, w)
+        }
+        v.row("b", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            button(t, mut v, "y", "OK", "", Look.Plain, Msg.UsageOk)
+            button(t, mut v, "n", "Turn off", "", Look.Plain, Msg.Usage)
+        }
+    }
+    v.spacer("ug", .Fill, px(8.0))
 }
 
 /// The one place Keymonk brings up an update by itself.

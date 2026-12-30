@@ -1,0 +1,111 @@
+namespace keymonk.usage
+
+test "days, weeks and months turn over where the calendar does" {
+    // 30 December 2026 is a Wednesday, and day 20817.
+    assert day_of(1_798_588_800_000_000_000i64) == 20_817 && day_of(1_798_675_199_999_999_999i64) == 20_817 && day_of(-5i64) == 0
+    assert week_of(20_815) == week_of(20_821) && week_of(20_814) != week_of(20_815) && week_of(20_822) != week_of(20_821)
+    assert month_of(20_818) == month_of(20_788) && month_of(20_819) != month_of(20_818)
+    // 28 and 29 February 2028, then 1 March; and a January and the next one.
+    assert month_of(21_243) == month_of(21_242) && month_of(21_244) != month_of(21_243)
+    assert month_of(20_819) != month_of(20_819 + 365)
+}
+
+test "what's sent holds five coarse facts and nothing else" {
+    let m = Memory { since: 20_800, last: 20_816, told: .Answered }
+    assert message(m, 20_817, "0.12.0", 27) == "{\"version\":\"0.12.0\",\"macos\":27,\"age\":\"month\",\"week\":false,\"month\":false}"
+    // The first count in a week, in a month, and ever.
+    assert message(Memory { last: 20_814, ..m }, 20_817, "0.12.0", 27).ends_with("\"week\":true,\"month\":false}")
+    assert message(Memory { last: 20_818, ..m }, 20_819, "0.12.0", 27).ends_with("\"week\":false,\"month\":true}")
+    assert message(Memory { last: 0, ..m }, 20_817, "0.12.0", 27).ends_with("\"week\":true,\"month\":true}")
+}
+
+test "how long it's been here is only four steps" {
+    for (since, want) in [(20_817u64, "new"), (20_816, "week"), (20_811, "week"), (20_810, "month"), (20_788, "month"), (20_787, "older"), (0, "older"), (20_900, "older")] {
+        assert age(since, 20_817) == want
+    }
+}
+
+test "macOS's version comes out of its own file" {
+    assert macos_in("<dict>\n<key>ProductUserVisibleVersion</key>\n<string>27.3.1</string>\n<key>ProductVersion</key>\n\t<string>27.3.1</string>\n</dict>") == 27
+    assert macos_in("<key>ProductVersion</key><string>26</string>") == 26
+    for bad in ["", "<key>ProductVersion</key>", "<key>ProductVersion</key><string>x</string>"] { assert macos_in(bad) == 0 }
+}
+
+test "the file on the Mac reads back as it was written" {
+    for told in [Told.No, Told.Shown, Told.Answered] { let m = Memory { since: 5, last: 9, told }; assert remember(m.text()) == m }
+    assert remember("") == Memory {} && remember("last x\nnonsense\ntold 9 9\n") == Memory {}
+}
+
+test "nothing is sent before the note was seen, on days without use, or twice a day" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("keymonk")?
+        let dir = tmp.path()
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let now: u64 = 1000 * SECOND
+        let c = counter(ADDRESS, "=https", "$dir/own/usage", true, true, 27, 20_817)
+        c.use_on(20_817, now)
+        let later = now + HOUR
+        assert c.asks() && !c.due(later, 20_817, true)
+        c.tell(.Shown, now)
+        // There are ten minutes to say no.
+        assert c.asks() && !c.due(now + 60 * SECOND, 20_817, true) && c.due(now + 601 * SECOND, 20_817, true)
+        assert !c.due(later, 20_817, false) && !c.due(later, 20_818, true)
+        c.tell(.Answered, now)
+        assert !c.asks() && c.due(now + 11 * SECOND, 20_817, true)
+        c.memory.last = 20_817
+        assert !c.due(later, 20_817, true)
+        // Kept for the next start.
+        let again = counter(ADDRESS, "=https", "$dir/own/usage", true, false, 27, 20_818)
+        assert !again.asks() && again.memory.since == 20_817
+        again.close()
+        c.close()
+    }
+}
+
+test "a copy that was here before counting, or isn't installed, says so or stays out" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("keymonk")?
+        let dir = tmp.path()
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let old = counter(ADDRESS, "=https", "$dir/own/usage", true, false, 27, 20_817)
+        assert age(old.memory.since, 20_817) == "older"
+        old.close()
+        let c = counter(ADDRESS, "=https", "$dir/other/usage", false, true, 27, 20_817)
+        c.use_on(20_817, 0)
+        c.tell(.Answered, 0)
+        assert !c.asks() && !c.due(HOUR, 20_817, true)
+        c.close()
+    }
+}
+
+/// Runs the counter until what it started has finished.
+priv fn finish(mut c: Counter, now: u64, day: u64) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let rx = std.bytes.Bytes.with_capacity(256)
+    c.tick(now, day, true, "0.12.0", mut rx)
+    assert c.sending == day
+    for _ in 0..500u64 {
+        if c.sending == 0 { return }
+        std.sys.Clock.sleep(std.time.millis(20i64))
+        c.tick(now, day, true, "0.12.0", mut rx)
+    }
+    assert false
+}
+
+test "a day only counts once its message arrived" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("keymonk")?
+        let dir = tmp.path()
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        // Reading a file stands in for the website here.
+        let c = counter("file://$dir/website", "=file", "$dir/usage", true, true, 27, 20_817)
+        c.tell(.Answered, 0)
+        c.use_on(20_817, 0)
+        finish(mut c, HOUR, 20_817)
+        assert c.memory.last == 0 && !c.due(HOUR + 60 * SECOND, 20_817, true) && c.due(2 * HOUR, 20_817, true)
+        assert (try std.sys.Fs.write("$dir/website", std.bytes.of_str("ok"))).is_ok()
+        finish(mut c, 2 * HOUR, 20_817)
+        assert c.memory.last == 20_817 && !c.due(9 * HOUR, 20_817, true)
+        assert remember(std.sys.Fs.read_text("$dir/usage") ?? "").last == 20_817
+        c.close()
+    }
+}

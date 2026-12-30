@@ -824,9 +824,23 @@ priv fn permissions_page(a: App, t: Theme, mut v: ui.View<Msg>) {
                 }
             }
             hairline(t, mut v, "l3")
-            perm_row(t, mut v, "net", "globe", "The internet", if a.set.updates { "Only for updates" } else { "Never used" }, t.good, if a.set.updates { "Once a day Keymonk checks for a new version of itself, and sends nothing about you or your shortcuts. You can turn that off in Settings." } else { "Keymonk makes no connections of its own. A link opens in your browser, and a command does whatever you wrote." }, w - 2.0) { mut _v => }
+            perm_row(t, mut v, "net", "globe", "The internet", net_use(a), t.good, net_words(a), w - 2.0) { mut _v => }
         }
     }
+}
+
+priv fn net_use(a: App) -> str {
+    match (a.set.updates, a.set.usage) { (true, true) => "Updates and a count", (true, false) => "Only for updates", (false, true) => "Only for a count", (false, false) => "Never used" }
+}
+
+priv fn net_words(a: App) -> str {
+    let does = match (a.set.updates, a.set.usage) {
+        (true, true) => "Once a day Keymonk checks for a new version of itself, and adds one to the count of people who used it that day.",
+        (true, false) => "Once a day Keymonk checks for a new version of itself.",
+        (false, true) => "On a day you use it, Keymonk adds one to the count of people who did.",
+        (false, false) => return "Keymonk makes no connections of its own. A link opens in your browser, and a command does whatever you wrote.",
+    }
+    "$does Nothing about you or your shortcuts is sent. You can turn this off in Settings."
 }
 
 // ---- settings ----
@@ -885,6 +899,11 @@ priv fn settings_page(a: App, t: Theme, mut v: ui.View<Msg>) {
             }
         }
         v.spacer("s2", .Fill, px(8.0))
+        heading(t, mut v, "h4", "Privacy")
+        panel(t, mut v, "usage") { mut v =>
+            set_row(t, mut v, "stats", "Send anonymous usage stats", "Counts how many people use Keymonk each day. It sends Keymonk's version, your macOS version and roughly how long you've had Keymonk. Nothing about you or your shortcuts.", iw, 40.0) { mut v => toggle(t, mut v, "s", SW_USAGE, "Send anonymous usage stats", a.set.usage, Msg.Usage) }
+        }
+        v.spacer("s3", .Fill, px(8.0))
         heading(t, mut v, "h3", "Updates")
         panel(t, mut v, "updates") { mut v =>
             let able = a.news.stage != keymonk.updates.Stage.Unavailable

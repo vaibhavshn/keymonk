@@ -98,6 +98,8 @@ pub struct Settings {
     pub menu_bar: bool = true
     /// Whether Keymonk looks for new versions of itself.
     pub updates: bool = true
+    /// Whether Keymonk may be in the anonymous count of how many people use it.
+    pub usage: bool = true
     /// The terminal that shows a running command, by name. "" is the Mac's own.
     pub terminal: str = ""
     /// Whether the keys on the Windows page do anything.
@@ -206,6 +208,7 @@ pub fn parse(text: str) -> Reading {
         set.look = match text_of(t, "appearance") { "light" => Look.Light, "dark" => Look.Dark, _ => Look.System }
         set.menu_bar = t.get_bool("menu_bar") ?? true
         set.updates = t.get_bool("updates") ?? true
+        set.usage = t.get_bool("usage_stats") ?? true
         set.terminal = text_of(t, "terminal")
         set.windows = t.get_bool("windows") ?? false
         set.moves_skip = apps_of(t, "windows_except_in", "Windows", mut problems) ?? []
@@ -362,6 +365,7 @@ pub fn write(set: Settings, items: Vec<Shortcut>) -> str {
     line(mut out, "appearance", match set.look { .Light => "light", .Dark => "dark", .System => "system" })
     out.push_str(if set.menu_bar { "menu_bar = true\n" } else { "menu_bar = false\n" })
     out.push_str(if set.updates { "updates = true\n" } else { "updates = false\n" })
+    out.push_str(if set.usage { "usage_stats = true\n" } else { "usage_stats = false\n" })
     if !set.terminal.is_empty() { line(mut out, "terminal", set.terminal) }
     if set.windows { out.push_str("windows = true\n") }
     write_apps(mut out, "windows_except_in", set.moves_skip)
@@ -405,14 +409,16 @@ pub struct Paths {
     /// Fingerprints of the risky actions this person has allowed. Kept apart from the shortcuts
     /// file, so sharing or importing that file never carries approval with it.
     pub approved: str
+    /// When Keymonk was last counted; see src/usage.blood.
+    pub usage: str
 }
 
 pub fn paths(home: str, xdg: str, custom: str, mac: bool) -> Paths {
     let base = if xdg.starts_with("/") { xdg.clone() } else { "$home/.config" }
     let dir = "$base/keymonk"
     let file = if custom.starts_with("/") { custom.clone() } else { "$dir/shortcuts.toml" }
-    let approved = if mac { "$home/Library/Application Support/Keymonk/allowed" } else { "$dir/allowed" }
-    Paths { dir, file, approved }
+    let own = if mac { "$home/Library/Application Support/Keymonk" } else { dir.clone() }
+    Paths { dir, file, approved: "$own/allowed", usage: "$own/usage" }
 }
 
 /// A fingerprint, with a second one after a dot when the action runs scripts.

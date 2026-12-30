@@ -67,8 +67,11 @@ pub struct Desk {
     pub show_window: bool = false
     /// Until when to wait for macOS to say why Keymonk was opened; 0 once that's settled.
     pub starting: u64 = 0
+    /// A shortcut ran or the window was opened, for the count of people who use Keymonk.
+    pub used: bool = false
     pub copy: Option<str> = .None
     pub up: keymonk.updates.Updater
+    pub count: keymonk.usage.Counter
     /// The glass behind the sidebar, from macOS 26 on.
     pub glass: Option<keymonk.mac.Glass> = .None
     /// Until when to keep asking macOS to put the window in front; 0 when it is, or isn't wanted.
@@ -121,8 +124,11 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
     a.now = std.sys.Clock.now()
     let up = keymonk.updates.updater(keymonk.updates.github(), keymonk.mac.bundle(), if std.os.target() is .MacOs { "$home/Library/Caches/$UPDATE_DIR" } else { "$home/.cache/$UPDATE_DIR" })
     if !up.able() { a.news.stage = .Unavailable }
-    let desk = Desk { paths, up: move up, names: names() }
-    let first = !(std.sys.Fs.exists(desk.paths.file) ?? false)
+    let first = !(std.sys.Fs.exists(paths.file) ?? false)
+    let macos = keymonk.usage.macos_in(std.sys.Fs.read_text("/System/Library/CoreServices/SystemVersion.plist") ?? "")
+    let count = keymonk.usage.counter(keymonk.usage.ADDRESS, "=https", paths.usage, up.able() && !check, first, macos, keymonk.usage.day_of(std.time.wall_ns()))
+    a.asks_usage = count.asks()
+    let desk = Desk { paths, up: move up, count: move count, names: names() }
     a.allowed = keymonk.store.read_allowed(desk.paths.approved)
     if !first {
         for p in [desk.paths.file.clone(), desk.paths.approved.clone(), "${desk.paths.file}.bak"] { keymonk.store.make_private(p) }
@@ -244,6 +250,11 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         finish_stopping(mut desk.jobs, a.now)
         watch_running(mut a, desk)
         if desk.up.tick(mut a.news, a.now, a.set.updates, VERSION, mut rx) { offer_update(a, desk); a.dirty = true }
+        let today = keymonk.usage.day_of(std.time.wall_ns())
+        if desk.used { desk.used = false; desk.count.use_on(today, a.now) }
+        if desk.count.asks() { if !a.asks_usage { desk.count.tell(.Answered, a.now) } else if desk.shown && desk.focused && a.tells_usage() { desk.count.tell(.Shown, a.now) } }
+        // A file that can't be read might say not to.
+        desk.count.tick(a.now, today, a.set.usage && a.broken.is_empty(), VERSION, mut rx)
         if !a.toast.is_empty() && a.now > a.toast_until { a.toast = ""; a.dirty = true }
         if a.can_undo() && a.now > a.undo_until { a.drop_undo() }
 
@@ -256,6 +267,7 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
         if desk.starting > 0 && a.now > desk.starting { started(a, mut desk, false) }
         if desk.show_window {
             desk.show_window = false
+            desk.used = true
             desk.starting = 0
             let _ = sh.set_dock_icon_visible(true)
             sh.set_visible(true)
@@ -332,11 +344,12 @@ pub fn run(words: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio
 
 /// Commands keep running when Keymonk quits; the one keeping the Mac awake ends with it.
 priv fn stop(move desk: Desk) needs { std.sys.Process } {
-    let Desk { jobs, up, names: asked, .. } = move desk
+    let Desk { jobs, up, count, names: asked, .. } = move desk
     let Names { on: asking, .. } = move asked
     for child in move asking { std.sys.IoChild.abort(move child) }
     let_go(move jobs)
     keymonk.updates.Updater.close(move up)
+    keymonk.usage.Counter.close(move count)
 }
 
 priv fn draw_main(mut a: App, mut sh: ui.Window, mut scene: ui.Scene<Msg>) needs { ui.WindowHost, keymonk.mac.Objc } {
@@ -430,7 +443,7 @@ priv fn main_event(mut a: App, mut desk: Desk, e: ui.engine.HostEvent, mut sh: u
     // Keymonk was opened again while it's running.
     if k == 19u32 { desk.show_window = true; return }
     // A key can get here before the word that another app came to the front, so both check.
-    if k == keymonk.mac.EV_KEY_FIRED { look_in_front(mut a, mut desk); if e.a > 0i32 { fired(mut a, e.a.to_u32()) }; return }
+    if k == keymonk.mac.EV_KEY_FIRED { look_in_front(mut a, mut desk); if e.a > 0i32 { desk.used = true; fired(mut a, e.a.to_u32()) }; return }
     if k == keymonk.mac.EV_FRONT_CHANGED { look_in_front(mut a, mut desk); return }
     if k == keymonk.mac.EV_LOOK_CHANGED { desk.look = true; return }
     if k == keymonk.mac.EV_LAUNCHED { if desk.starting > 0 { started(a, mut desk, e.a == 1i32) }; return }

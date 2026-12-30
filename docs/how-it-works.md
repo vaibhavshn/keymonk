@@ -114,6 +114,28 @@ The Homebrew cask is marked `auto_updates`, so a plain `brew upgrade` leaves upd
 macOS sees each version as a new app until releases are signed with an Apple Developer ID, so it may ask
 for permissions again after an update.
 
+## Usage stats
+
+On a day you run a shortcut or open its window, Keymonk sends one message to its website, so that people can be
+counted per day, week and month. This is all of it:
+
+```json
+{"version": "0.12.0", "macos": 27, "age": "month", "week": true, "month": false}
+```
+
+- `age` is how long Keymonk has been on the Mac, in four steps: `new` for the first day, `week` for the first seven
+  days, `month` for the first thirty, then `older`.
+- `week` and `month` say whether this is the first message in that week or month. Keymonk works that out itself from
+  `~/Library/Application Support/Keymonk/usage`, which stays on the Mac.
+
+There's no ID, so messages can't be linked to each other or to a person. The website's code in `site/worker.js` adds
+the message to the day's counts and never reads the address it came from, and its logs are off. Cloudflare, which
+runs the website, handles the connection as it does for any page, and keeps the counts for about three months.
+
+Nothing is sent before a note in the sidebar has said so, with a button that turns it off. From then on it's a switch
+in Settings, or `usage_stats = false` in the shortcuts file. Without a connection Keymonk tries again an hour later,
+and a day that's over is left out. Days are in UTC, and weeks start on Monday.
+
 ## The glass sidebar
 
 On macOS 26 and later an empty macOS sidebar sits behind Keymonk's own rows, and macOS draws its Liquid

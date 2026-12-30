@@ -74,7 +74,11 @@ From macOS 27 on, listing your browser's profiles also needs a switch under File
 ## Privacy
 
 - Keymonk never sees what you type. macOS only tells it when one of your own shortcuts is pressed.
-- It goes online only to look for updates, once a day. You can turn that off in Settings.
+- It goes online only to look for updates and for anonymous usage stats, each at most once a day. You can turn
+  both off in Settings.
+- The stats count how many people use Keymonk. They hold Keymonk's version, the macOS version and roughly how long
+  Keymonk has been installed, with no ID and nothing about you or your shortcuts.
+  [Everything that's sent](docs/how-it-works.md#usage-stats) is on one page.
 - A command that arrives in an imported or edited file stays off until you've read and allowed it.
 
 ## Updates
