@@ -1,4 +1,8 @@
 wrangler.jsonc
+worker.js
+worker.test.mjs
 .assetsignore
+.dev.vars*
+.env*
 .wrangler
 node_modules

@@ -2,7 +2,7 @@ namespace keymonk
 
 test "every switch on a page shows what pressing it changes" {
     let a = demo("windows")
-    for which in [SW_PAUSE, SW_ICON, SW_UPDATES, SW_WINDOWS, SW_STAY, SW_WAIT, SW_ROW + a.items[0].uid] {
+    for which in [SW_PAUSE, SW_ICON, SW_UPDATES, SW_USAGE, SW_WINDOWS, SW_STAY, SW_WAIT, SW_ROW + a.items[0].uid] {
         let before = a.switch_at(which)
         assert before.is_some()
         if before is .Some(s) {
@@ -25,7 +25,7 @@ test "pages leave room for macOS's switches when it draws them" {
         for _ in 0..2u64 { let _ = scene.step_with(a, mut host, ui.OutlineText {}, draw) }
         let known: u64 = 0
         for p in scene.surfaces() {
-            if a.switch_at(p.slot_id).is_none() || p.rect.w != SWITCH_W { continue }
+            if !p.visible || a.switch_at(p.slot_id).is_none() || p.rect.w != SWITCH_W { continue }
             known += 1
             let seen = seen_in(p, a.w, a.h)
             assert p.rect.x >= seen.x && p.rect.x + p.rect.w <= seen.x + seen.w

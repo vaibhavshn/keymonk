@@ -152,6 +152,8 @@ pub enum Msg {
     LookForUpdate
     InstallUpdate
     UpdateLater
+    Usage
+    UsageOk
     ShowSheet
     CloseToast
     CloseUndo
@@ -194,6 +196,8 @@ pub struct App {
     pub helper: Option<keymonk.mac.Obj> = .None
     pub set: keymonk.store.Settings
     pub news: keymonk.updates.News = keymonk.updates.News {}
+    /// The note about the anonymous count is still waiting for an answer.
+    pub asks_usage: bool = false
     pub items: Vec<keymonk.store.Shortcut> = []
     pub next_uid: u32 = keymonk.store.FIRST_ID
     pub allowed: Vec<str> = []
@@ -762,6 +766,8 @@ pub fn update(mut a: App, msg: Msg) {
         .LookForUpdate => a.todo.push(Do.LookForUpdate),
         .InstallUpdate => a.todo.push(Do.InstallUpdate),
         .UpdateLater => a.news.later = true,
+        .Usage => { a.set.usage = !a.set.usage; a.asks_usage = false; save(mut a) }
+        .UsageOk => a.asks_usage = false,
         .ShowSheet => a.todo.push(Do.ShowSheet),
         .CloseToast => a.toast = "",
         .CloseUndo => a.drop_undo(),

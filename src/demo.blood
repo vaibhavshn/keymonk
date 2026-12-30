@@ -179,6 +179,7 @@ pub fn demo(view: str) -> App {
         "wide" => { a.glass = true; a.mock_glass = true; a.news = keymonk.updates.News { stage: .Ready, version: "0.5.1" } }
         "glass" => { a.glass = true; a.glass_gap = 8.0; a.mock_glass = true; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "update" => a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" },
+        "counting" => a.asks_usage = true,
         "updating" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Ready, version: "0.4.1" } }
         "byhand" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .ByHand, version: "10.14.125" } }
         "nofeed" => { a.page = .Settings; a.news = keymonk.updates.News { stage: .Failed, why: "Couldn't check for updates. Check your connection, or try later." } }

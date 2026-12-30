@@ -9,6 +9,7 @@ pub const SW_UPDATES: u32 = 4u32
 pub const SW_WINDOWS: u32 = 5u32
 pub const SW_STAY: u32 = 6u32
 pub const SW_WAIT: u32 = 7u32
+pub const SW_USAGE: u32 = 8u32
 /// From here on, one for each shortcut in the list.
 pub const SW_ROW: u32 = 1000u32
 
@@ -27,6 +28,7 @@ pub fn App.switch_at(a: App, which: u32) -> Option<Switch> {
         SW_LOGIN => .Some(Switch { label: "Open at login", on: a.login == keymonk.mac.Login.On || a.login == keymonk.mac.Login.NeedsApproval, press: Msg.Login }),
         SW_ICON => .Some(Switch { label: "Show in the menu bar", on: a.set.menu_bar, press: Msg.Icon }),
         SW_UPDATES => .Some(Switch { label: "Keep Keymonk up to date", on: a.set.updates, press: Msg.Updates }),
+        SW_USAGE => .Some(Switch { label: "Send anonymous usage stats", on: a.set.usage, press: Msg.Usage }),
         SW_WINDOWS => .Some(Switch { label: "Move windows with the keyboard", on: a.set.windows, press: Msg.Windows }),
         SW_STAY => .Some(Switch { label: "Keep the panel open", on: a.group.stay, press: Msg.GroupStay }),
         SW_WAIT => .Some(Switch { label: "Wait until it's done", on: !a.draft.action.no_wait, press: Msg.StepWait }),

@@ -62,6 +62,7 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 | `src/mac.blood` | Every call to macOS |
 | `src/model.blood` | The state, and what each click and key changes |
 | `src/updates.blood` | Finding, checking and installing new versions |
+| `src/usage.blood` | The anonymous daily count |
 | `src/run.blood`, `src/running.blood` | Running shortcuts, and what is still running |
 | `src/main.blood` | The windows and the main loop |
 | `src/kit.blood`, `src/draw.blood`, `src/pages.blood` | The controls, pages and panels |
@@ -75,12 +76,23 @@ The tests can't press real keys, so try these by hand after changing `src/mac.bl
 ## The site
 
 `site/` is plain HTML, CSS and JavaScript with nothing to build. Open `site/index.html` directly, or run
-`wrangler dev --config site/wrangler.jsonc` and visit `http://localhost:8787/keymonk/` to test the live URL layout.
+`wrangler dev --local --config site/wrangler.jsonc` and visit `http://localhost:8787/keymonk/` to test the live URL layout.
 
 Deploy with `wrangler deploy --config site/wrangler.jsonc` (Wrangler 4.148.0 or later). The `keymonk` Worker
 serves `https://vaibhavshinde.com/keymonk/`; the bare `/keymonk` redirects to `/keymonk/` so relative asset URLs work.
 The Cloudflare zone's `keymonk_trailing_slash` redirect rule also handles bare URLs with query strings,
 which the exact Worker route does not match.
+
+`site/worker.js` answers under `/keymonk/api/`, and `node --test site/worker.test.mjs` tests it.
+
+- `POST /keymonk/api/ping` takes the [usage stats](docs/how-it-works.md#usage-stats) and writes them to the
+  `keymonk_usage` dataset in Workers Analytics Engine, which Cloudflare makes with the first one.
+- `GET /keymonk/api/stats` shows the totals, as a page in a browser and as JSON otherwise. It asks for a password: any
+  user name, and the `STATS_KEY` secret. Make one with `openssl rand -base64 32`, and set it with
+  `wrangler secret put STATS_KEY --config site/wrangler.jsonc`.
+
+Deploy the site before a version of Keymonk that sends something new, because the Worker turns away messages it
+doesn't know. Previews of other branches answer too, but count nothing.
 
 ## Branches and releases
 

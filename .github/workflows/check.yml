@@ -36,6 +36,9 @@ jobs:
           blood pkg fetch
           blood test
 
+      - name: Test the site's Worker
+        run: node --test site/worker.test.mjs
+
       - name: Compile for macOS
         run: blood build keymonk.main --target macos-arm64 --emit ir -o "$RUNNER_TEMP/mac.ll"
 

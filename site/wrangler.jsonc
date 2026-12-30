@@ -1,7 +1,9 @@
-// Serve the files in this folder under /keymonk without a Worker script.
+// Serve the files in this folder under /keymonk. worker.js only answers under /keymonk/api/, and says
+// 404 where there's no file.
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "keymonk",
+  "main": "worker.js",
   "compatibility_date": "2026-12-27",
   "workers_dev": true,
   "preview_urls": true,
@@ -9,7 +11,16 @@
     { "pattern": "vaibhavshinde.com/keymonk", "zone_name": "vaibhavshinde.com" },
     { "pattern": "vaibhavshinde.com/keymonk/*", "zone_name": "vaibhavshinde.com" }
   ],
-  "assets": { "directory": ".", "base_path": "/keymonk" },
-  // Cloudflare builds a preview of every branch, and needs this block for it, even empty.
+  "assets": { "directory": ".", "base_path": "/keymonk", "run_worker_first": ["/keymonk/api/*"] },
+  // The daily counts: written through USAGE, read back through COUNTS.
+  "analytics_engine_datasets": [{ "binding": "USAGE", "dataset": "keymonk_usage" }],
+  "analytics": { "binding": "COUNTS" },
+  // For everybody together, in each Cloudflare location, so it needs nothing about who is asking.
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "730101", "simple": { "limit": 600, "period": 60 } }],
+  // Keymonk promises that nothing about a request is kept, so leave these off.
+  "observability": { "enabled": false },
+  "logpush": false,
+  // Cloudflare builds a preview of every branch, and needs this block for it, even empty. Leaving the
+  // counts out of it keeps previews from adding to them.
   "previews": {}
 }

@@ -16,6 +16,7 @@ pause = "none"
 appearance = "system"   # or "light", "dark"
 menu_bar = true
 updates = true
+usage_stats = true      # false leaves you out of the anonymous usage stats
 windows = true          # the keys that move windows; off unless you say so
 terminal = "Ghostty"    # where running commands open; leave it out for Terminal
 

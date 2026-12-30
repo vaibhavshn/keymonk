@@ -27,7 +27,7 @@ test "draws first launch and every page of it" {
 
 test "draws the list in every state" { for v in ["list", "list-light", "trouble", "search", "nothing", "broken", "paused", "removed", "runlist", "update", "update-light", "toast", "badtoast"] { draws(v) } }
 
-test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "groupleader", "groupleader-light", "group", "perapp", "perapp-light", "appsleader", "appsedit", "appswhere", "appswhere-light", "appsexcept", "appsany", "appsgone", "appswindows", "appsskip", "appsnew", "groupnew", "groupkey", "grouppick", "groupedit", "groupwindows", "grouplist", "groupgone", "leader", "refused", "review", "running", "running-light", "idle", "perm", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
+test "draws the other pages" { for v in ["ideas", "windows", "windows-light", "windowsoff", "windowsask", "windowsclash", "groupleader", "groupleader-light", "group", "perapp", "perapp-light", "appsleader", "appsedit", "appswhere", "appswhere-light", "appsexcept", "appsany", "appsgone", "appswindows", "appsskip", "appsnew", "groupnew", "groupkey", "grouppick", "groupedit", "groupwindows", "grouplist", "groupgone", "leader", "refused", "review", "running", "running-light", "idle", "perm", "counting", "counting-light", "settings", "terminals", "updating", "byhand", "nofeed"] { draws(v) } }
 
 test "draws every page beside the glass sidebar" {
     for v in ["glass", "glass-light", "wide", "wide-light"] { draws(v) }
