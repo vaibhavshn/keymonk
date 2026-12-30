@@ -86,8 +86,7 @@ which the exact Worker route does not match.
 `site/worker.js` answers under `/keymonk/api/`, and `node --test site/worker.test.mjs` tests it.
 
 - `POST /keymonk/api/ping` takes the [usage stats](docs/how-it-works.md#usage-stats) and writes them to the
-  `keymonk_usage` dataset in Workers Analytics Engine. The Cloudflare account needs Analytics Engine turned on before
-  the first deploy.
+  `keymonk_usage` dataset in Workers Analytics Engine, which Cloudflare makes with the first one.
 - `GET /keymonk/api/stats` shows the totals, as a page in a browser and as JSON otherwise. It asks for a password: any
   user name, and the `STATS_KEY` secret. Make one with `openssl rand -base64 32`, and set it with
   `wrangler secret put STATS_KEY --config site/wrangler.jsonc`.
